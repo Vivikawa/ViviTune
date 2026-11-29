@@ -40,7 +40,7 @@ final class ServerSession implements AutoCloseable {
     }
 
     void start() {
-        prefs.edit().putString("chosen", keys.get(current)).remove("delays").remove("serverNotice").apply();
+        prefs.edit().putString("chosen", keys.get(current)).remove("serverNotice").apply();
         if (prefs.getBoolean("fastest", false)) scan();
         worker.scheduleWithFixedDelay(this::watch, 30, 30, TimeUnit.SECONDS);
     }
@@ -77,9 +77,11 @@ final class ServerSession implements AutoCloseable {
                     int ms = delay(i);
                     if (closed) return;
                     delays.put(keys.get(i),ms);
-                    prefs.edit().putString("delays", delays.toString()).apply();
+
                     if (ms > 0 && ms < best) { best = ms; fastest = i; }
                 }
+                if (closed) return;
+                prefs.edit().putString("delays", delays.toString()).apply();
                 if (fastest >= 0 && fastest != current && prefs.getBoolean("fastest",false)) select(fastest);
             } catch (JSONException ignored) {
             } finally { synchronized (this) { scanning = false; } }

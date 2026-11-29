@@ -92,7 +92,7 @@ public final class MainActivity extends Activity implements SharedPreferences.On
 
         LinearLayout profile=card(settings);text(profile,"Профиль",20,TEXT);text(profile,"Ссылка или подписка",14,MUTED);
         link=new EditText(this);link.setSingleLine(true);link.setTextColor(TEXT);link.setHint("vless://… или https://…");
-        link.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        link.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         link.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);link.setSaveEnabled(false);link.setContentDescription("Ссылка или подписка");
         link.setText(prefs.getString("link",""));profile.addView(link);
         update=button(profile,"Обновить подписку",()->fetch(false));error=text(profile,"",14,0xfffca5a5);
@@ -216,18 +216,35 @@ public final class MainActivity extends Activity implements SharedPreferences.On
         if(used>0||total>0)info+=" · "+size(used)+(total>0?" / "+size(total):"");
         if(expiry>0&&expiry<=253402300799L)info+=" · до "+android.text.format.DateFormat.getDateFormat(this).format(new Date(expiry*1000));
         meta.setText(info);String wanted=prefs.getString("chosen","");JSONArray rows=cache.optJSONArray("servers");if(rows==null)return;
-        String first="",name="";JSONObject delays=read("delays");
+        String first="",name="";
+        JSONObject delays=read("delays");
+        List<JSONObject> display=new ArrayList<>();
         for(int i=0;i<rows.length();i++){
-            JSONObject r=rows.optJSONObject(i);if(r==null)continue;String key=r.optString("key");
+            JSONObject r=rows.optJSONObject(i);if(r==null)continue;
+            display.add(r);
+            String key=r.optString("key");
             if(r.has("out")&&first.isEmpty())first=key;
             if(key.equals(wanted)&&r.has("out"))name=r.optString("name");
         }
         if(name.isEmpty())wanted=first;
-        for(int i=0;i<rows.length();i++){
-            JSONObject r=rows.optJSONObject(i);if(r==null)continue;String key=r.optString("key"),label=r.optString("name");
+        display.sort(Comparator.comparingInt(row->{
+            int ms=delays.optInt(row.optString("key"),0);
+            return ms>0?ms:Integer.MAX_VALUE;
+        }));
+        for(JSONObject r:display){
+            String key=r.optString("key"),label=r.optString("name");
             boolean ok=r.has("out");RadioButton b=new RadioButton(this);b.setChecked(ok&&key.equals(wanted));if(b.isChecked())name=label;
-            if(!ok)label+=" · не поддерживается";else if(delays.has(key)){int ms=delays.optInt(key);label+=ms>0?" · "+ms+" мс":" · нет ответа";}
-            b.setText(label);b.setEnabled(ok&&!loading);list.addView(b);
+            SpannableStringBuilder caption=new SpannableStringBuilder(label);
+            if(!ok)caption.append(" · не поддерживается");
+            else if(delays.has(key)){
+                int ms=delays.optInt(key);
+                caption.append(" · ");
+                int start=caption.length();
+                caption.append(ms>0?ms+" мс":"Нет ответа");
+                int color=ms<=0?0xfff87171:ms>500?0xfffbbf24:GREEN;
+                caption.setSpan(new android.text.style.ForegroundColorSpan(color),start,caption.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            b.setText(caption);b.setEnabled(ok&&!loading);list.addView(b);
             b.setOnClickListener(v->{ServerSession ss=TunnelService.servers();if(ss!=null)ss.pick(key);else prefs.edit().putString("chosen",key).apply();renderProfile();});
         }
         detail.setText(name);String notice=prefs.getString("serverNotice","");if(active&&!notice.isEmpty())detail.append(" · "+notice);
