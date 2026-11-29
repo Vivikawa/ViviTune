@@ -38,7 +38,7 @@ ViviTune запускает [sing-box](https://github.com/SagerNet/sing-box) в 
 
 ## Установка
 
-1. Скачайте `ViviTune-2.8.0-win-x64.zip` со страницы [Releases](../../releases/latest).
+1. Скачайте `ViviTune-2.8.1-win-x64.zip` со страницы [Releases](../../releases/latest).
 2. Распакуйте в отдельную папку, куда есть права на запись (например, `C:\Tools\ViviTune`, но не `Program Files`): настройки хранятся в `settings.json` рядом с программой.
 3. `sing-box.exe` должен лежать рядом с `ViviTune.exe`.
 4. Запустите `ViviTune.exe` и подтвердите запрос прав администратора.
@@ -199,6 +199,6 @@ uci commit podkop
 
 ViviTune распространяется под [GNU GPL v3](LICENSE).
 
-В релиз входит `sing-box.exe` из podkop-engine: это форк sing-box 1.14.3 от команды podkop-net (GPL-3.0-or-later, Copyright © 2022 nekohasekai и авторы форка), собранный скриптом `tools/build-sing-box.sh` без изменений. Его исходный код: https://github.com/Vivikawa/sing-box/tree/1d47804dc7831d963936122e071573bd6619cd8b (зеркало podkop-net/sing-box, тег `vivitune-2.3.0`). ViviTune — отдельный проект, он не связан ни с sing-box, ни с Podkop и не одобрен их авторами.
+В релиз входит `sing-box.exe` из podkop-engine: это форк sing-box 1.14.6 от команды podkop-net (GPL-3.0-or-later, Copyright © 2022 nekohasekai и авторы форка), собранный скриптом `tools/build-sing-box.sh` без изменений. Его исходный код: https://github.com/Vivikawa/sing-box/tree/d9a9a9a216d731cf4fb0e267bee0b098a232ad1e (зеркало podkop-net/sing-box, тег `vivitune-2.8.1`). ViviTune — отдельный проект, он не связан ни с sing-box, ни с Podkop и не одобрен их авторами.
 
 Лицензии остальных компонентов (.NET, Avalonia, SkiaSharp, шрифт Inter и др.) перечислены в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

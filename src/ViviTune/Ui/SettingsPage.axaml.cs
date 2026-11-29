@@ -9,7 +9,7 @@ namespace ViviTune.Ui
         public SettingsPage()
         {
             InitializeComponent();
-            VersionText.Text = $"ViviTune {typeof(SettingsPage).Assembly.GetName().Version?.ToString(3)} · sing-box 1.14.3 (podkop-engine)";
+            VersionText.Text = $"ViviTune {typeof(SettingsPage).Assembly.GetName().Version?.ToString(3)} · sing-box 1.14.6 (podkop-engine r30)";
             IpBox.TextChanged += (_, _) => Push();
             PortBox.TextChanged += (_, _) => Push();
             DirectPortBox.TextChanged += (_, _) => Push();
