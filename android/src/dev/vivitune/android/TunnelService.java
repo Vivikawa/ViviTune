@@ -41,6 +41,11 @@ public final class TunnelService extends VpnService implements CommandServerHand
     private boolean destroyed;
     private CommandServer server;
     private Platform platform;
+    private volatile ServerSession servers;
+    static ServerSession servers() {
+        TunnelService s = active;
+        return s == null ? null : s.servers;
+    }
 
     public static boolean isRunning() {
         return active != null;
@@ -96,7 +101,19 @@ public final class TunnelService extends VpnService implements CommandServerHand
             if (server == null) {
                 String link = getSharedPreferences("vpn", MODE_PRIVATE).getString("link", "");
                 failure = "Проверьте параметры VLESS-ссылки";
-                String config = config(Engine.decode(link));
+                android.content.SharedPreferences prefs = getSharedPreferences("vpn", MODE_PRIVATE);
+                String config;
+                if (link.startsWith("http://") || link.startsWith("https://")) {
+                    if (!link.equals(prefs.getString("cacheUrl", ""))) throw new IllegalArgumentException();
+                    servers = new ServerSession(prefs, new JSONObject(prefs.getString("cache", "{}")));
+                    JSONObject root = new JSONObject(config(servers.outbounds.getJSONObject(0).toString()));
+                    JSONObject api = new JSONObject().put("external_controller", "127.0.0.1:" + servers.port)
+                            .put("secret", servers.secret);
+                    config = root.put("outbounds", servers.outbounds)
+                            .put("experimental", new JSONObject().put("clash_api",api)).toString();
+                } else {
+                    config = config(Engine.decode(link));
+                }
                 failure = "Не удалось подготовить VPN";
                 File base = getNoBackupFilesDir();
                 File snapshot = new File(base, "configuration.json");
@@ -115,6 +132,7 @@ public final class TunnelService extends VpnService implements CommandServerHand
                 server = new CommandServer(this, platform);
                 try {
                     server.startOrReloadService(config, new OverrideOptions());
+                    if (servers != null) servers.start();
                 } finally {
                     Files.deleteIfExists(snapshot.toPath());
                 }
@@ -130,15 +148,19 @@ public final class TunnelService extends VpnService implements CommandServerHand
         }
     }
 
-    static String config(String decoded) throws Exception {
-        JSONObject outbound = new JSONObject(decoded);
+    static JSONObject tune(JSONObject outbound) throws Exception {
         outbound.put("tag", "proxy");
-        if (!outbound.has("packet_encoding")) outbound.put("packet_encoding", "xudp");
+        if ("vless".equals(outbound.optString("type")) && !outbound.has("packet_encoding")) outbound.put("packet_encoding", "xudp");
         JSONObject transport = outbound.optJSONObject("transport");
         if (transport != null && "grpc".equals(transport.optString("type"))) {
             if (!transport.has("idle_timeout")) transport.put("idle_timeout", "5s");
             if (!transport.has("ping_timeout")) transport.put("ping_timeout", "5s");
         }
+        return outbound;
+    }
+
+    static String config(String decoded) throws Exception {
+        JSONObject outbound = tune(new JSONObject(decoded));
         JSONObject tls = new JSONObject().put("enabled", true).put("server_name", "dns.quad9.net");
         JSONObject bootstrap = new JSONObject().put("type", "https").put("tag", "bootstrap")
                 .put("server", "9.9.9.9").put("tls", tls);
@@ -159,6 +181,9 @@ public final class TunnelService extends VpnService implements CommandServerHand
     }
 
     private void closeEngine() {
+        ServerSession session = servers;
+        servers = null;
+        if (session != null) session.close();
         if (server != null) {
             try { server.closeService(); } catch (Exception ignored) {}
             server.close();

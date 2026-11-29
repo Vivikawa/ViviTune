@@ -25,7 +25,8 @@ try {
     New-Item -ItemType Directory 'dex','lib/arm64-v8a' | Out-Null
     & "$bt/d8.bat" --min-api 26 --lib $androidJar --output dex app.jar classes.jar
     Copy-Item jni/arm64-v8a/*.so lib/arm64-v8a/
-    & "$bt/aapt2.exe" link -I $androidJar --manifest "$PSScriptRoot/AndroidManifest.xml" -A $assets -o unsigned.apk
+    & "$bt/aapt2.exe" compile --dir "$PSScriptRoot/res" -o resources.zip
+    & "$bt/aapt2.exe" link resources.zip -I $androidJar --manifest "$PSScriptRoot/AndroidManifest.xml" -A $assets -o unsigned.apk
     jar uf unsigned.apk -C dex . lib
     & "$bt/zipalign.exe" -f -P 16 4 unsigned.apk aligned.apk
     $key = Join-Path $OutputDir 'preview.p12'
