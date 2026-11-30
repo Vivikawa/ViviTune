@@ -18,8 +18,13 @@ func Probe(outbound string) (int, error) {
 	ctx, cancel := context.WithTimeout(include.Context(context.Background()), 6*time.Second)
 	defer cancel()
 	raw, e := stdjson.Marshal(map[string]any{
-		"log":       map[string]bool{"disabled": true},
-		"dns":       map[string]any{"servers": []any{map[string]string{"type": "local", "tag": "bootstrap"}}},
+		"log": map[string]bool{"disabled": true},
+		"dns": map[string]any{
+			// Standalone probes have no Android platform DNS callbacks. Match the VPN bootstrap resolver.
+			"servers": []any{map[string]any{"type": "https", "tag": "bootstrap", "server": "9.9.9.9",
+				"tls": map[string]any{"enabled": true, "server_name": "dns.quad9.net"}}},
+			"strategy": "ipv4_only",
+		},
 		"route":     map[string]string{"default_domain_resolver": "bootstrap"},
 		"outbounds": []stdjson.RawMessage{stdjson.RawMessage(outbound)},
 	})
