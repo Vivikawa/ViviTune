@@ -205,6 +205,7 @@ final class Platform implements PlatformInterface, AutoCloseable {
     }
 
     @Override public boolean underNetworkExtension() { return false; }
+    @Override public boolean underAppStore() { return false; } // Direct APK distribution via GitHub.
     @Override public boolean includeAllNetworks() { return false; }
     @Override public WIFIState readWIFIState() { return null; }
     @Override public LocalDNSTransport localDNSTransport() { return null; }
