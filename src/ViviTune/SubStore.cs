@@ -8,7 +8,14 @@ using System.Text.Json.Nodes;
 namespace ViviTune
 {
     // Сервер подписки: Server null — не поддерживается, Error — причина. Key стабилен между обновлениями
-    public sealed record SubServer(string Key, string Name, Server? Server, string? Error);
+    public sealed record SubServer(string Key, string Name, Server? Server, string? Error)
+    {
+        public bool Mobile => System.Text.RegularExpressions.Regex.IsMatch(Name,
+            @"(?<!\p{L})(?:mobile|lte|мобильн\p{L}*)(?!\p{L})",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        public bool AutoEligible(IReadOnlySet<string>? overrides) => overrides?.Contains(Key) == true ? Mobile : !Mobile;
+    }
     public sealed record SubCache(string Url, DateTime FetchedUtc, SubInfo Info, IReadOnlyList<SubServer> Servers);
 
     // Запрос подписки, ключи серверов и кэш subscription.json. Ссылки, ключи и URL в ошибки не попадают

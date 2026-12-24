@@ -118,8 +118,9 @@ s.SetServers([
     new("NL|a:443", "🇳🇱 Нидерланды", Srv("a"), null),
     new("DE|b:443", "🇩🇪 Германия #2", Srv("b"), null),
     new("FI|c:443", "🇫🇮 Финляндия #3", Srv("c"), null),
-    new("IT|d:443", "🇮🇹 Италия", Srv("d"), null),
+    new("IT|d:443", "🇮🇹 Италия LTE", Srv("d"), null),
     new("M|-", "🇳🇱 Мобильный #1", null, "не поддерживается: hysteria")], "DE|b:443");
+s.SetTcp("NL|a:443", 21); s.SetTcp("DE|b:443", 32); s.SetTcp("FI|c:443", 79); s.SetTcp("IT|d:443", 55);
 s.SetPing("NL|a:443", 48); s.SetPing("DE|b:443", 61); s.SetPing("FI|c:443", 142); s.SetPing("IT|d:443", null);
 var now = DateTime.UtcNow;
 s.SetSubInfo(new SubInfo("StressKVN", 2, 2_254_857_830, 10_737_418_240, new DateTimeOffset(2026, 10, 27, 0, 0, 0, TimeSpan.Zero)), now.AddMinutes(-5), now);

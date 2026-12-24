@@ -55,6 +55,10 @@ namespace ViviTune.Ui
         {
             if (sender is Button { Tag: string key }) (DataContext as ViewState)?.RequestSelectServer(key);
         }
+        void OnEligible(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (sender is CheckBox { DataContext: ServerRow row }) (DataContext as ViewState)?.ToggleEligible(row);
+        }
         void OnAutoServer(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (sender is Avalonia.Controls.Primitives.ToggleButton t) (DataContext as ViewState)?.RequestSetAutoServer(t.IsChecked == true);

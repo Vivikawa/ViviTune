@@ -42,6 +42,8 @@ namespace ViviTune
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Server { get; set; }
         public bool AutoServer { get; set; }
+        // Ключи, для которых пользователь изменил выбор по умолчанию.
+        public HashSet<string> AutoOverrides { get; set; } = [];
 
         // Подписка — ссылка http:// или https://
         public static bool IsSubscription(string? link)
@@ -56,6 +58,7 @@ namespace ViviTune
             if (link == VlessLink) return false;
             VlessLink = link;
             Server = null;
+            AutoOverrides.Clear();
             return true;
         }
 
@@ -83,6 +86,11 @@ namespace ViviTune
                     else if (kv.Key.Equals("VlessLink", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue lv && lv.TryGetValue<string>(out var link)) s.VlessLink = link;
                     else if (kv.Key.Equals("Server", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue sv0 && sv0.TryGetValue<string>(out var srvKey) && srvKey != "") s.Server = srvKey;
                     else if (kv.Key.Equals("RouteAllTraffic", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue rv && rv.TryGetValue<bool>(out var all)) s.RouteAllTraffic = all;
+                    else if (kv.Key.Equals("AutoOverrides", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonArray overrides)
+                    {
+                        foreach (var item in overrides)
+                            if (item is JsonValue entry && entry.TryGetValue<string>(out var key) && key.Length > 0) s.AutoOverrides.Add(key);
+                    }
                     else if (kv.Key.Equals("AutoServer", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue av && av.TryGetValue<bool>(out var auto)) s.AutoServer = auto;
                     else if (kv.Key.Equals("SingBoxLog", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue bv && bv.TryGetValue<string>(out var lvl) && lvl.ToLowerInvariant() is "trace" or "debug" or "info" or "warn" or "error") s.SingBoxLog = lvl.ToLowerInvariant();
                     else if (kv.Key.Equals("Lists", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonArray larr)
@@ -179,7 +187,7 @@ namespace ViviTune
         public Settings Clone() => new Settings
         {
             Ip = Ip, Port = Port, DirectPort = DirectPort, SingBoxLog = SingBoxLog,
-            RouteAllTraffic = RouteAllTraffic, Mode = Mode, VlessLink = VlessLink, Server = Server, AutoServer = AutoServer, Lists = Lists.ToList(), Sites = Sites.ToList(),
+            RouteAllTraffic = RouteAllTraffic, Mode = Mode, VlessLink = VlessLink, Server = Server, AutoServer = AutoServer, AutoOverrides = new(AutoOverrides), Lists = Lists.ToList(), Sites = Sites.ToList(),
             Apps = Apps.Select(a => new AppEntry { Path = a.Path, Enabled = a.Enabled }).ToList(),
             DirectApps = DirectApps.Select(a => new AppEntry { Path = a.Path, Enabled = a.Enabled }).ToList()
         };

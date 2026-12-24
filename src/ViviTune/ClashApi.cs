@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -38,7 +41,10 @@ public sealed class ClashApi(int port, string secret) : IClashApi, IDisposable
 
     public int? Delay(string tag, int timeoutMs, CancellationToken ct)
     {
-        var r = Get("/proxies/" + Uri.EscapeDataString(tag) + "/delay?timeout=" + timeoutMs + "&url=" + Uri.EscapeDataString(VlessProbe.DelayUrl), ct);
+        var path = "/proxies/" + Uri.EscapeDataString(tag) + "/delay?timeout=" + timeoutMs + "&url=";
+        var r = Get(path + Uri.EscapeDataString(VlessProbe.DelayUrl), ct);
+        if (r is not { Status: 200 } && !ct.IsCancellationRequested)
+            r = Get(path + Uri.EscapeDataString(VlessProbe.BackupUrl), ct);
         if (r is not { Status: 200 }) return null;
         try
         {
@@ -69,14 +75,31 @@ public sealed class ClashApi(int port, string secret) : IClashApi, IDisposable
 
 public static class Pinger
 {
+    public static int? TcpDelay(IPEndPoint endpoint, int timeoutMs, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(timeoutMs);
+        try
+        {
+            using var client = new TcpClient(endpoint.AddressFamily);
+            var sw = Stopwatch.StartNew();
+            client.ConnectAsync(endpoint, timeout.Token).AsTask().GetAwaiter().GetResult();
+            return (int)sw.ElapsedMilliseconds;
+        }
+        catch (SocketException) { return null; }
+        catch (OperationCanceledException) { return null; }
+    }
+
     // По очереди, по одному (ТСПУ не любит много соединений к серверу). После cap остальные не проверяются.
-    public static IReadOnlyDictionary<string, int?> Ping(IClashApi api, IReadOnlyList<string> tags, int perMs, TimeSpan? cap, Action<string, int?>? onResult, CancellationToken ct)
+    public static IReadOnlyDictionary<string, int?> Ping(IClashApi api, IReadOnlyList<string> tags, int perMs, TimeSpan? cap, Action<string, int?>? onResult, CancellationToken ct, Action<string>? beforeDelay = null)
     {
         var res = new Dictionary<string, int?>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         foreach (var t in tags)
         {
             if (ct.IsCancellationRequested || (cap != null && sw.Elapsed >= cap)) break;
+            beforeDelay?.Invoke(t);
+            if (ct.IsCancellationRequested) break;
             var ms = api.Delay(t, perMs, ct);
             res[t] = ms;
             onResult?.Invoke(t, ms);

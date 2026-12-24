@@ -227,6 +227,15 @@ static class Program
         };
         var v = new ViewState();
         v.SetServers(servers, selected: "B|h:443");
+        v.SetTcp("A|h:443", 23);
+        v.SetPing("A|h:443", null);
+        Check(v.Servers[0].TcpText == "23 мс" && v.Servers[0].IsBad, "HTTPS недоступен, TCP остаётся виден");
+        v.SetPinging("A|h:443");
+        v.ResetPinging();
+        Check(v.Servers[0].TcpText == "23 мс", "отмена восстанавливает TCP");
+        v.ToggleEligible(v.Servers[0]);
+        Check(!v.Servers[0].AutoEligible, "снятие галочки Авто");
+        v.SetServers(servers, selected: "B|h:443");
         Check(v.Servers.Count == 4 && v.Servers.Single(r => r.Selected).Key == "B|h:443" && !v.Servers[3].Supported && v.Servers[3].Reason == "не поддерживается: vmess", "строки серверов");
         Check(v.Servers[0].PingClass == "", "не мерили — без класса");
         v.SetPinging("A|h:443"); Check(v.Servers[0].PingClass == "…", "меряют");
@@ -548,6 +557,14 @@ static class Program
         var pings = Pinger.Ping(api, ["s0", "s1", "s2"], 3000, null, (t, _) => got.Add(t), CancellationToken.None);
         Check(got.SequenceEqual(["s0", "s1", "s2"]) && api.Calls.SequenceEqual(["s0", "s1", "s2"]) && api.MaxParallel == 1, "Pinger: по очереди, по одному");
         Check(pings["s1"] == null && pings["s2"] == 40, "Pinger: результаты");
+        using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            listener.Start();
+            var ep = (System.Net.IPEndPoint)listener.LocalEndpoint;
+            Check(Pinger.TcpDelay(ep, 1000, CancellationToken.None) >= 0, "TCP доступен без HTTPS");
+            listener.Stop();
+            Check(Pinger.TcpDelay(ep, 1000, CancellationToken.None) == null, "TCP порт закрыт");
+        }
         Check(Pinger.Fastest(pings) == "s2" && Pinger.Fastest(pings, except: "s2") == "s0", "Fastest и except");
         Check(Pinger.Fastest(new Dictionary<string, int?> { ["a"] = null }) == null, "Fastest: все null -> null");
         var slow = new FakeApi { Wait = TimeSpan.FromMilliseconds(80) };
@@ -564,6 +581,12 @@ static class Program
             File.WriteAllText(p, "{\"VlessLink\":\"https://sub\",\"Server\":\"NL|h:443\",\"AutoServer\":true}");
             var s = Settings.Load(p);
             Check(s.Server == "NL|h:443" && s.AutoServer && s.Clone().Server == "NL|h:443" && s.Clone().AutoServer, "Settings v6: Server, AutoServer");
+            s.AutoOverrides.Add("NL|h:443");
+            s.Save(p);
+            var saved = Settings.Load(p);
+            Check(saved.Clone().AutoOverrides.Contains("NL|h:443"), "галочка Авто сохраняется");
+            saved.SetVlessLink("https://new");
+            Check(saved.AutoOverrides.Count == 0, "замена подписки сбрасывает исключения");
             Check(!s.SetVlessLink("https://sub") && s.Server == "NL|h:443", "та же ссылка - выбор сохраняется");
             Check(s.SetVlessLink("vless://u@h:1") && s.Server == null && s.VlessLink == "vless://u@h:1", "смена поля сбрасывает Server");
             new Settings().Save(p);
@@ -588,6 +611,28 @@ static class Program
         string? Default(string cfg) => Str(Selector(cfg)["default"]);
         try
         {
+            {
+                var mobile = Sv("DE LTE", "203.0.113.1");
+                var cache = Cache() with { Servers = [mobile, Sv("B", "203.0.113.2"), Sv("C", "203.0.113.3")] };
+                var api = new FakeApi { Delays = { ["s0"] = 1, ["s1"] = 10, ["s2"] = 2 } };
+                var fv = new FakeVless(root, cache: cache, api: api);
+                var settings = Sub(mobile.Key, true);
+                settings.AutoOverrides.Add(K2);
+                using var ss = new Session(settings, new FakeSingBox(), NewCfg(), Up, Delay, fv.Deps);
+                ss.ConnectAsync().Wait(2000);
+                Check(ss.CurrentServer == K1 && !ss.Pings.ContainsKey(mobile.Key) && !ss.Pings.ContainsKey(K2), "автовыбор исключает LTE и снятые галочки");
+                Check(mobile.AutoEligible(new HashSet<string> { mobile.Key }), "можно разрешить LTE для автовыбора");
+                Check(ss.SelectServer(mobile.Key), "мобильный сервер доступен вручную");
+                Check(Sv("Мобильный #2", "a").Mobile && Sv("mobile_1", "b").Mobile && !Sv("Filter", "c").Mobile, "метки мобильных серверов");
+            }
+            {
+                var mobile = Sv("Mobile", "203.0.113.1");
+                var fv = new FakeVless(root, cache: Cache() with { Servers = [mobile] });
+                var fb = new FakeSingBox();
+                using var ss = new Session(Sub(mobile.Key, true), fb, NewCfg(), Up, Delay, fv.Deps);
+                ss.ConnectAsync().Wait(2000);
+                Check(fb.Starts == 0 && ss.Error?.Contains("автовыбора") == true, "автовыбор не берёт мобильный даже при отсутствии альтернатив");
+            }
             {
                 var fb = new FakeSingBox(); var fv = new FakeVless(root, cache: Cache()); var cfg = NewCfg();
                 using var ss = new Session(Sub(K1), fb, cfg, Up, Delay, fv.Deps);
@@ -2258,6 +2303,7 @@ static class Program
         var ready = TimeSpan.FromSeconds(1);
         var pause = TimeSpan.FromMilliseconds(20);
 
+        Check(VlessProbe.AfterStart(Fake(p => p.Contains("gstatic") ? (504, "") : Ok(p)), CancellationToken.None, ready, TimeSpan.Zero) == null, "резервный HTTPS при сбое gstatic");
         Check(VlessProbe.AfterStart(Fake(Ok), CancellationToken.None, ready) == null, "VlessProbe: всё хорошо -> null");
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var e = VlessProbe.AfterStart(Fake(_ => null), CancellationToken.None, TimeSpan.FromMilliseconds(300));

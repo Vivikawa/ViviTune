@@ -7,6 +7,7 @@ namespace ViviTune;
 public static class VlessProbe
 {
     public const string DelayUrl = "https://www.gstatic.com/generate_204";
+    public const string BackupUrl = "https://cp.cloudflare.com/generate_204";
     public const string DnsProbeName = "example.com";
 
     // get(путь с запросом, отмена) -> (HTTP-код, тело) или null, если Clash API не ответил.
@@ -28,7 +29,7 @@ public static class VlessProbe
             for (var i = 0; ; i++)
             {
                 var t0 = Stopwatch.GetTimestamp();
-                var delay = get("/proxies/proxy/delay?timeout=5000&url=" + Uri.EscapeDataString(DelayUrl), ct);
+                var delay = get("/proxies/proxy/delay?timeout=5000&url=" + Uri.EscapeDataString(i == 0 ? DelayUrl : BackupUrl), ct);
                 if (delay is { Status: 200 }) break;
                 Fail(log, "Проверка сервера", i, delay, t0);
                 if (i == 1) return "Сервер не отвечает";

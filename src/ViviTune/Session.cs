@@ -42,6 +42,9 @@ public sealed class CheckFailedException(string message) : Exception(message);
 public sealed record VlessPrep(IReadOnlyList<IPAddress> Ips, IReadOnlyList<JsonObject> Outbounds, string? Selected,
     IReadOnlyDictionary<string, string> ListFiles, IReadOnlyDictionary<string, string> Keys)
 {
+    public IReadOnlyList<string> AutoTags { get; init; } = [];
+    public IReadOnlyDictionary<string, IPEndPoint> TcpEndpoints { get; init; } = new Dictionary<string, IPEndPoint>();
+
     // программы со своим соединением с сервером (ConfigBuilder.PerApp): снимок на момент сборки конфига,
     // добавленные потом идут общим proxy до переподключения
     public IReadOnlyList<string> Apps { get; init; } = [];
@@ -640,7 +643,10 @@ public sealed class Session : IDisposable
 
         int sel = items.FindIndex(x => x.S.Key == current);
         if (sel < 0) sel = items.FindIndex(x => x.S.Key == snap.Server);
-        if (sel < 0) sel = 0;
+        var autoTags = items.Where(x => x.S.AutoEligible(snap.AutoOverrides)).Select(x => (string)x.Ob["tag"]!).ToList();
+        if (connecting && snap.AutoServer && sel >= 0 && !items[sel].S.AutoEligible(snap.AutoOverrides)) sel = -1;
+        if (sel < 0) sel = items.FindIndex(x => x.S.AutoEligible(snap.AutoOverrides));
+        if (sel < 0) return ErrorVerdict("Нет серверов для автовыбора. Отключите автовыбор и выберите сервер вручную.");
         var chosen = items[sel];
         if (!snap.AutoServer && !chosen.S.Server!.Udp) // с галкой выберем по пингу; у UDP-протоколов TCP-проверка бессмысленна
         {
@@ -651,7 +657,11 @@ public sealed class Session : IDisposable
         }
         var keys = new Dictionary<string, string>();
         foreach (var x in items) keys[(string)x.Ob["tag"]!] = x.S.Key;
-        var basis = new VlessPrep(items.Select(x => x.Ip).Distinct().ToList(), items.Select(x => x.Ob).ToList(), "s" + sel, new Dictionary<string, string>(), keys);
+        var basis = new VlessPrep(items.Select(x => x.Ip).Distinct().ToList(), items.Select(x => x.Ob).ToList(), "s" + sel, new Dictionary<string, string>(), keys)
+        {
+            AutoTags = autoTags,
+            TcpEndpoints = items.Where(x => !x.S.Server!.Udp).ToDictionary(x => (string)x.Ob["tag"]!, x => new IPEndPoint(x.Ip, x.S.Server!.Port))
+        };
         return WithLists(snap, basis);
     }
 
@@ -739,7 +749,7 @@ public sealed class Session : IDisposable
                 clash = vless!.Api(port, secret);
                 if (connecting && snap.AutoServer)
                 {
-                    pings = Pinger.Ping(clash, sub.Outbounds.Select(o => (string)o["tag"]!).ToList(), vless.PingMs, vless.PingCap, null, ct);
+                    pings = Pinger.Ping(clash, sub.AutoTags, vless.PingMs, vless.PingCap, null, ct);
                     var best = ct.IsCancellationRequested ? null : Pinger.Fastest(pings);
                     if (best == sub.Selected) picked = best;
                     else if (best != null && Pick(clash, sub, best)) picked = best;
@@ -777,13 +787,13 @@ public sealed class Session : IDisposable
     // Под gate; стартует вместе со счётчиком скорости (Adopt зовут в тот же момент, когда его запоминают).
     void StartWatch(IClashApi a, VlessPrep p)
     {
-        var tags = p.Outbounds.Select(o => (string)o["tag"]!).ToList();
+        var tags = p.AutoTags;
         ServerWatch? w = null;
         w = new ServerWatch(a, tags,
             () => { lock (gate) return prep?.Selected ?? ""; },
             () => AutoServer,
             vless!.WatchEvery, vless.PingMs, vless.PingCap, pingGate,
-            () => { lock (gate) return p.Keys.Where(kv => pings.ContainsKey(kv.Value)).ToDictionary(kv => kv.Key, kv => pings[kv.Value]); },
+            () => { lock (gate) return p.Keys.Where(kv => tags.Contains(kv.Key) && pings.ContainsKey(kv.Value)).ToDictionary(kv => kv.Key, kv => pings[kv.Value]); },
             tag => SwitchServer(a, tag),
             (tag, ms) =>
             {
@@ -855,7 +865,7 @@ public sealed class Session : IDisposable
     }
 
     // Пинг всех серверов подписки по очереди через запущенный sing-box; Pings обновляются по одному.
-    public bool PingConnected(CancellationToken ct)
+    public bool PingConnected(CancellationToken ct, Action<string, int?>? onTcp = null)
     {
         IClashApi a; VlessPrep p; int e;
         lock (gate)
@@ -876,7 +886,13 @@ public sealed class Session : IDisposable
                     pings = new Dictionary<string, int?>(pings) { [p.Keys[tag]] = ms };
                 }
                 PingsChanged?.Invoke(p.Keys[tag]);
-            }, ct);
+            }, ct, tag =>
+            {
+                if (onTcp == null || !p.TcpEndpoints.TryGetValue(tag, out var ep)) return;
+                var ms = Pinger.TcpDelay(ep, vless.PingMs, ct);
+                lock (gate) if (state != ConnState.Connected || epoch != e || ct.IsCancellationRequested) return;
+                onTcp(p.Keys[tag], ms);
+            });
         }
         finally { pingGate.Release(); }
         return true;

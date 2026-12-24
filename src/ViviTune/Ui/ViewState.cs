@@ -200,7 +200,7 @@ public sealed class ViewState : Observable
     public bool CanFetch => isSubscription && SettingsEditable;
     public bool Fetching { get => fetching; set { if (Set(ref fetching, value)) Notify(nameof(CanPing), nameof(CanFetchNow)); } }
     public bool CanFetchNow => CanFetch && !fetching && !pinging;
-    // идёт пинг: «↻» недоступна (два пинга не накладываются)
+    // идёт пинг: «Проверить пинг» недоступна (два пинга не накладываются)
     public bool Pinging { get => pinging; set { if (Set(ref pinging, value)) Notify(nameof(CanPing), nameof(CanFetchNow)); } }
     public bool CanPing => !pinging && !fetching && (SettingsEditable || IsConnected) && Servers.Any(r => r.Supported);
     public string SubInfoText { get => subInfoText; private set => Set(ref subInfoText, value); }
@@ -210,17 +210,25 @@ public sealed class ViewState : Observable
     public bool AutoServer { get => autoServer; set { autoServer = value; Notify(nameof(AutoServer)); } }
     string? SelectedName => Servers.FirstOrDefault(r => r.Selected)?.Name;
 
-    public void SetServers(IReadOnlyList<SubServer> servers, string? selected)
+    public void SetServers(IReadOnlyList<SubServer> servers, string? selected, IReadOnlySet<string>? overrides = null)
     {
         Servers.Clear();
         foreach (var s in servers)
-            Servers.Add(new ServerRow { Key = s.Key, Name = s.Name, Supported = s.Server != null, Reason = s.Server == null ? s.Error ?? "" : "", Selected = s.Server != null && s.Key == selected });
+            Servers.Add(new ServerRow { Key = s.Key, Name = s.Name, AutoEligible = s.AutoEligible(overrides), Udp = s.Server?.Udp == true, Supported = s.Server != null, Reason = s.Server == null ? s.Error ?? "" : "", Selected = s.Server != null && s.Key == selected });
         Notify(nameof(ProxyLabel), nameof(CanPing));
     }
     public void SetSelected(string key)
     {
         foreach (var r in Servers) r.Selected = r.Supported && r.Key == key;
         Notify(nameof(ProxyLabel));
+    }
+    public void SetTcp(string key, int? ms) => Servers.FirstOrDefault(r => r.Key == key)?.SetTcp(ms);
+    public event Action<string>? AutoOverrideRequested;
+    public void ToggleEligible(ServerRow row)
+    {
+        if (!SettingsEditable || !row.Supported) return;
+        row.AutoEligible = !row.AutoEligible;
+        AutoOverrideRequested?.Invoke(row.Key);
     }
     public void SetPing(string key, int? ms) => Servers.FirstOrDefault(r => r.Key == key)?.SetPing(ms);
     public void SetPinging(string key) => Servers.FirstOrDefault(r => r.Key == key)?.SetPinging();
@@ -260,11 +268,18 @@ public sealed class ViewState : Observable
     {
         ServerRow? best = null;
         foreach (var r in Servers)
-            if (r.Supported && r.Key != current && r.Ms is { } && r.PingClass != "…" && (best == null || r.Ms < best.Ms)) best = r;
+            if (r.Supported && r.AutoEligible && r.Key != current && r.Ms is { } && r.PingClass != "…" && (best == null || r.Ms < best.Ms)) best = r;
         return best == null ? null : (best.Key, best.Ms!.Value);
     }
     // Пинг через сессию кончился: у кого осталось «…» (адрес не разрешился), ответа нет
-    public void MarkUnanswered() { foreach (var r in Servers) if (r.PingClass == "…") r.SetPing(null); }
+    public void MarkUnanswered()
+    {
+        foreach (var r in Servers)
+        {
+            if (r.PingClass == "…") r.SetPing(null);
+            if (r.TcpText == "…") r.SetTcp(null);
+        }
+    }
     public void RequestFetchServers() => FetchServersRequested?.Invoke();
     public void RequestPing() => PingRequested?.Invoke();
     // неподдерживаемый сервер не выбирается
@@ -487,6 +502,12 @@ public sealed class ViewState : Observable
 public sealed class ServerRow : Observable
 {
     bool selected;
+    bool autoEligible;
+    public bool AutoEligible { get => autoEligible; set => Set(ref autoEligible, value); }
+    public bool Udp { get; init; }
+    string tcpText = "", prevTcp = "";
+    public string TcpText { get => Udp ? "—" : tcpText; private set => Set(ref tcpText, value); }
+    public void SetTcp(int? ms) => TcpText = ms == null ? "нет ответа" : ms + " мс";
     string pingText = "", pingClass = "";
     public string Key { get; init; } = "";
     public string Name { get; init; } = "";
@@ -516,10 +537,12 @@ public sealed class ServerRow : Observable
     public void SetPinging()
     {
         if (pingClass != "…") { prevText = pingText; prevClass = pingClass; }
+        if (!Udp && TcpText != "…") { prevTcp = TcpText; TcpText = "…"; }
         PingText = "…"; PingClass = "…";
     }
     public void ResetPinging()
     {
+        if (TcpText == "…") TcpText = prevTcp;
         if (pingClass != "…") return;
         PingText = prevText; PingClass = prevClass;
     }

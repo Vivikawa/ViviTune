@@ -148,7 +148,7 @@ namespace ViviTune.Ui
             {
                 subCache = c;
                 if (c == null) return;
-                state.SetServers(c.Servers, settings.Server);
+                state.SetServers(c.Servers, settings.Server, settings.AutoOverrides);
                 state.SetSubInfo(c.Info, c.FetchedUtc, DateTime.UtcNow);
             }
             subFetched = (url, c) => Dispatcher.UIThread.Post(() => { if (state.IsSubUrl(url)) ShowSub(c); });
@@ -320,17 +320,21 @@ namespace ViviTune.Ui
             CancellationTokenSource? pingCts = null;
             Task pingTask = Task.CompletedTask; // идущий пинг: подключение ждёт его остановки // пинг временным sing-box: подключение его отменяет
             // Пинг без подключения: один временный sing-box с outbound'ами всех поддерживаемых серверов; не в UI-потоке
+            void ShowTcp(string key, int? ms) => Dispatcher.UIThread.Post(() => state.SetTcp(key, ms));
             void PingOffline(IReadOnlyList<SubServer> servers, CancellationToken ct)
             {
+                var endpoints = new Dictionary<string, System.Net.IPEndPoint>();
                 var tags = new List<string>(); var keys = new Dictionary<string, string>(); var outs = new List<System.Text.Json.Nodes.JsonObject>();
                 foreach (var sv in servers.Where(x => x.Server != null))
                 {
+                    if (ct.IsCancellationRequested) return;
                     System.Net.IPAddress? ip = null;
                     try { ip = System.Net.IPAddress.TryParse(sv.Server!.Host, out var lit) ? lit : Resolve(sv.Server.Host); } catch (Exception) { }
-                    if (ip == null) { Dispatcher.UIThread.Post(() => state.SetPing(sv.Key, null)); continue; }
+                    if (ip == null) { ShowTcp(sv.Key, null); Dispatcher.UIThread.Post(() => state.SetPing(sv.Key, null)); continue; }
                     var o = ConfigBuilder.ProxyOutbound(sv.Server!, ip);
                     var tag = "s" + outs.Count;
                     o["tag"] = tag;
+                    if (!sv.Server!.Udp) endpoints[tag] = new(ip, sv.Server.Port);
                     outs.Add(o); tags.Add(tag); keys[tag] = sv.Key;
                 }
                 if (outs.Count == 0 || ct.IsCancellationRequested) return;
@@ -349,7 +353,12 @@ namespace ViviTune.Ui
                         catch (System.Net.Sockets.SocketException) when (DateTime.UtcNow < end) { }
                     }
                     using var api = new ClashApi(apiPort, secret);
-                    Pinger.Ping(api, tags, 3000, null, (t, ms) => { if (!ct.IsCancellationRequested) Dispatcher.UIThread.Post(() => state.SetPing(keys[t], ms)); }, ct);
+                    Pinger.Ping(api, tags, 3000, null, (t, ms) => { if (!ct.IsCancellationRequested) Dispatcher.UIThread.Post(() => state.SetPing(keys[t], ms)); }, ct, tag =>
+                    {
+                        if (!endpoints.TryGetValue(tag, out var ep)) return;
+                        var ms = Pinger.TcpDelay(ep, 3000, ct);
+                        if (!ct.IsCancellationRequested) ShowTcp(keys[tag], ms);
+                    });
                 }
                 finally
                 {
@@ -370,7 +379,7 @@ namespace ViviTune.Ui
                 {
                     try
                     {
-                        if (session.PingConnected(cts.Token))
+                        if (session.PingConnected(cts.Token, ShowTcp))
                         {
                             // сервера без разрешённого адреса в пинг не входили: «нет ответа», а не прежнее значение
                             if (!cts.IsCancellationRequested) Dispatcher.UIThread.Post(state.MarkUnanswered);
@@ -424,6 +433,11 @@ namespace ViviTune.Ui
                 }
                 catch (Exception e) { state.AddLog("Смена сервера: " + e.Message); }
                 finally { selecting = false; }
+            };
+            state.AutoOverrideRequested += key =>
+            {
+                if (!settings.AutoOverrides.Add(key)) settings.AutoOverrides.Remove(key);
+                Save();
             };
             state.SetAutoServerRequested += on =>
             {

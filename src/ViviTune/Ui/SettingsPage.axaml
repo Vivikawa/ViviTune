@@ -91,32 +91,47 @@
                          IsVisible="{Binding SubInfoText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <TextBlock Classes="error" Text="{Binding SubError}"
                          IsVisible="{Binding SubError, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,2">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,2">
                 <TextBlock Text="Выбирать самый быстрый сервер" VerticalAlignment="Center" />
                 <ToggleButton Grid.Column="1" Theme="{StaticResource Switch}" VerticalAlignment="Center"
                               IsChecked="{Binding AutoServer, Mode=OneWay}" Click="OnAutoServer"
                               AutomationProperties.Name="Выбирать самый быстрый сервер" />
-                <Button Grid.Column="2" Classes="flat" Content="↻" FontSize="16" Margin="8,0,0,0" Click="OnPing"
-                        IsEnabled="{Binding CanPing}" ToolTip.Tip="Проверить серверы" AutomationProperties.Name="Проверить серверы" />
+              </Grid>
+              <Grid ColumnDefinitions="*,78,78,44">
+                <Button Content="Проверить пинг" Click="OnPing" IsEnabled="{Binding CanPing}" />
+                <TextBlock Grid.Column="1" Text="TCP" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           ToolTip.Tip="Подключение к порту сервера. Для UDP не измеряется." />
+                <TextBlock Grid.Column="2" Text="HTTPS" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           ToolTip.Tip="Запрос через прокси к Google или резервному сайту Cloudflare." />
+                <TextBlock Grid.Column="3" Text="Авто" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           ToolTip.Tip="Участвует в автовыборе. Изменить можно после отключения." />
               </Grid>
               <ItemsControl ItemsSource="{Binding Servers}" IsEnabled="{Binding !IsBusy}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="ui:ServerRow">
                     <Border Classes="srv" Classes.sel="{Binding Selected}" Classes.off="{Binding !Supported}"
                             BorderThickness="1" CornerRadius="7" Margin="0,1">
+                      <Grid ColumnDefinitions="*,43">
                       <Button Classes="flat" Tag="{Binding Key}" IsEnabled="{Binding Supported}" Click="OnPickServer"
-                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,6">
-                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,6,0,6">
+                        <Grid ColumnDefinitions="Auto,*,78,78" RowDefinitions="Auto,Auto">
                           <Ellipse Classes="radio" Classes.sel="{Binding Selected}" Width="12" Height="12" StrokeThickness="2"
                                    VerticalAlignment="Center" Margin="0,0,10,0" />
                           <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{StaticResource TextBrush}"
                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="2" Text="{Binding PingText}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" Classes="ping"
+                          <TextBlock Grid.Column="2" Text="{Binding TcpText}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding PingText}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Classes="ping"
                                      Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}" Classes.err="{Binding IsBad}" />
                           <TextBlock Grid.Row="1" Grid.Column="1" Classes="muted" FontSize="11" Text="{Binding Reason}"
                                      IsVisible="{Binding HasReason}" TextTrimming="CharacterEllipsis" />
                         </Grid>
                       </Button>
+                      <CheckBox Grid.Column="1" HorizontalAlignment="Center" MinWidth="0" IsVisible="{Binding Supported}"
+                                IsEnabled="{Binding $parent[UserControl].((ui:ViewState)DataContext).SettingsEditable}"
+                                IsChecked="{Binding AutoEligible, Mode=OneWay}" Click="OnEligible"
+                                AutomationProperties.Name="{Binding Name, StringFormat='Автовыбор {0}'}"
+                                ToolTip.Tip="Участвует в автовыборе. Изменить можно после отключения." />
+                      </Grid>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
