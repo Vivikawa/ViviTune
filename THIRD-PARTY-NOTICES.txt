@@ -3,9 +3,9 @@ ViviTune: сторонние компоненты / Third-party notices
 ViviTune распространяется под GNU GPL v3 (полный текст: LICENSE.txt).
 В сборку входят следующие сторонние компоненты:
 
-  sing-box 1.14.9-pdk-r32 (sing-box.exe, отдельная программа)  GPL-3.0-or-later
+  sing-box 1.14.11-pdk-r35 (sing-box.exe, отдельная программа)  GPL-3.0-or-later
       podkop-engine, форк sing-box от podkop-net.
-      Исходный код этой версии: https://github.com/Vivikawa/sing-box/tree/2cd24788c2cf1ccf97a9630f7ba221d072ab9b4a
+      Исходный код этой версии: https://github.com/Vivikawa/sing-box/tree/e3b4eb31bf4ec8dc91419bdad5f55b5b4d9c92c5
       (зеркало https://github.com/podkop-net/sing-box)
       ViviTune не связан с проектами sing-box и Podkop и не одобрен их авторами.
   .NET 10 runtime                                       MIT

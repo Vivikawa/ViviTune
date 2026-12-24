@@ -99,7 +99,7 @@
                 <Button Grid.Column="2" Classes="flat" Content="↻" FontSize="16" Margin="8,0,0,0" Click="OnPing"
                         IsEnabled="{Binding CanPing}" ToolTip.Tip="Проверить серверы" AutomationProperties.Name="Проверить серверы" />
               </Grid>
-              <ItemsControl ItemsSource="{Binding Servers}">
+              <ItemsControl ItemsSource="{Binding Servers}" IsEnabled="{Binding !IsBusy}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="ui:ServerRow">
                     <Border Classes="srv" Classes.sel="{Binding Selected}" Classes.off="{Binding !Supported}"
@@ -126,13 +126,13 @@
                        Classes.ok="{Binding !VlessLinkError}" Classes.err="{Binding VlessLinkError}"
                        IsVisible="{Binding VlessSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Пока подключено, весь DNS компьютера идёт через VPN (1.1.1.1): провайдер его не видит и не подменяет." />
+                       Text="{Binding DnsHint}" />
           </StackPanel>
         </Border>
         <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !SettingsEditable}"
                    Text="Изменить настройки можно после отключения." />
-        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding SettingsEditable}"
-                   Text="Сохраняется автоматически." />
+        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding SaveHintVisible}"
+                   Text="Изменения сохраняются автоматически." />
         <TextBlock Text="Запуск" FontWeight="SemiBold" Margin="0,8,0,0" />
         <Border Classes="card">
           <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,6,Auto">
@@ -147,6 +147,15 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
-    <TextBlock Name="VersionText" Grid.Row="2" Classes="muted" FontSize="11" />
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+      <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+        <TextBlock Name="VersionText" Classes="muted" FontSize="11" />
+        <TextBlock Name="UpdateStatus" FontSize="12" TextWrapping="Wrap" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Name="CheckUpdate" Content="Проверить обновления" />
+        <Button Name="InstallUpdate" IsVisible="False" Content="Обновить и перезапустить" />
+      </StackPanel>
+    </Grid>
   </Grid>
 </UserControl>

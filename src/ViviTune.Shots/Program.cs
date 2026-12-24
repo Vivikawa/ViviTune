@@ -77,6 +77,13 @@ appsPage.FindControl<TextBox>("SearchBox")!.Text = "pyth"; // нашлось т�
 Shot(NavPage.Apps, "apps-add-search-background.png");
 Shot(NavPage.Log, "log.png"); // уход со страницы закрывает панель
 Shot(NavPage.Settings, "settings.png");
+var install = window.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Name == "InstallUpdate");
+var status = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Single(t => t.Name == "UpdateStatus");
+install.IsVisible = true;
+status.Text = "Доступна версия 2.10.0.";
+Shot(NavPage.Settings, "settings-update.png");
+install.IsVisible = false;
+status.Text = "";
 // VLESS: главная при подключении, вкладка «Сайты», настройки
 s.State = ConnState.Disconnected;
 s.Mode = ProxyMode.Vless;

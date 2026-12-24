@@ -53,7 +53,13 @@ public sealed class ViewState : Observable
     public event Action<ProxyMode>? SetModeRequested;
     public event Action<bool>? SetRouteAllTrafficRequested;
     bool routeAllTraffic;
-    public bool RouteAllTraffic { get => routeAllTraffic; set { routeAllTraffic = value; Notify(nameof(RouteAllTraffic)); } }
+    public bool RouteAllTraffic { get => routeAllTraffic; set { routeAllTraffic = value; Notify(nameof(RouteAllTraffic), nameof(DnsHint)); } }
+    public string DnsHint => RouteAllTraffic
+        ? "DNS через VPN (1.1.1.1) без отката на системный DNS. Имя самого сервера разрешается до подключения."
+        : "Запросы DNS отправляются параллельно через VPN (1.1.1.1) и системному DNS. Роутер или провайдер может видеть запрашиваемые имена.";
+    string? saveError;
+    public string? SaveError { get => saveError; set { if (Set(ref saveError, value)) Notify(nameof(SaveHintVisible)); } }
+    public bool SaveHintVisible => SettingsEditable && SaveError == null;
     public void RequestSetRouteAllTraffic(bool on)
     {
         if (SettingsEditable && on != routeAllTraffic) SetRouteAllTrafficRequested?.Invoke(on);
@@ -100,7 +106,7 @@ public sealed class ViewState : Observable
                 upTotal = downTotal = 0;
                 Notify(nameof(UpTotalText), nameof(DownTotalText));
             }
-            Notify(nameof(StatusText), nameof(SettingsEditable), nameof(IsBusy), nameof(IsConnected), nameof(CanFetch), nameof(CanFetchNow), nameof(CanPing));
+            Notify(nameof(StatusText), nameof(SettingsEditable), nameof(SaveHintVisible), nameof(IsBusy), nameof(IsConnected), nameof(CanFetch), nameof(CanFetchNow), nameof(CanPing));
         }
     }
 
@@ -264,7 +270,7 @@ public sealed class ViewState : Observable
     // неподдерживаемый сервер не выбирается
     public void RequestSelectServer(string key)
     {
-        if (Servers.FirstOrDefault(r => r.Key == key) is { Supported: true }) SelectServerRequested?.Invoke(key);
+        if (!IsBusy && Servers.FirstOrDefault(r => r.Key == key) is { Supported: true }) SelectServerRequested?.Invoke(key);
     }
     // Без изменений события нет: заполнение галки при старте не должно переписывать settings.json
     public void RequestSetAutoServer(bool on)

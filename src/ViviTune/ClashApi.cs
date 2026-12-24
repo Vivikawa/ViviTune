@@ -53,8 +53,13 @@ public sealed class ClashApi(int port, string secret) : IClashApi, IDisposable
         try
         {
             using var body = new StringContent(new JsonObject { ["name"] = tag }.ToJsonString(), Encoding.UTF8, "application/json");
-            using var resp = http.PutAsync("http://127.0.0.1:" + port + "/proxies/" + Uri.EscapeDataString(group), body).GetAwaiter().GetResult();
-            return (int)resp.StatusCode is 204 or 200;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var path = "/proxies/" + Uri.EscapeDataString(group);
+            using var resp = http.PutAsync("http://127.0.0.1:" + port + path, body, timeout.Token).GetAwaiter().GetResult();
+            if ((int)resp.StatusCode is not (204 or 200)) return false;
+            if (Get(path, timeout.Token) is not { Status: 200 } current) return false;
+            using var doc = JsonDocument.Parse(current.Body);
+            return doc.RootElement.GetProperty("now").GetString() == tag;
         }
         catch { return false; }
     }

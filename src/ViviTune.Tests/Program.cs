@@ -18,9 +18,39 @@ static class Program
 
     static int Main(string[] args)
     {
+        if (args is ["--updated", var id])
+        {
+            using var ready = EventWaitHandle.OpenExisting("ViviTune.Update." + id);
+            ready.Set();
+            Thread.Sleep(500);
+            return 0;
+        }
+        if (args is ["run", "--disable-color", "-c", var pidFile])
+        {
+            File.WriteAllText(pidFile, Environment.ProcessId.ToString());
+            Thread.Sleep(Timeout.Infinite);
+        }
+        if (args is ["--runner-parent", var path])
+        {
+            using var runner = new Runner(Environment.ProcessPath!);
+            runner.Start(path);
+            Thread.Sleep(Timeout.Infinite);
+        }
+        if (args is ["--interrupt-update", var root, var staged])
+            UpdateInstall.Apply(root, staged, _ => Environment.Exit(42));
+        if (args.Contains("--stability")) { StabilityTests(); return failures == 0 ? 0 : 1; }
         // Зависший «движок» для проверки таймаута Links.Engine: сам тестовый exe с аргументами decode-link
         if (args.Length > 0 && args[0] == "tools") { Thread.Sleep(Timeout.Infinite); return 0; }
         if (args.Contains("--all-traffic")) { AllTrafficTests(); return failures == 0 ? 0 : 1; }
+        if (args.Contains("--github-update"))
+        {
+            var release = AppUpdate.Check(new Version(0, 0, 0)).GetAwaiter().GetResult()!;
+            var folder = release.Download(Path.GetTempPath()).GetAwaiter().GetResult();
+            Console.WriteLine($"Verified GitHub ZIP {release.Version}: {release.Digest}");
+            Directory.Delete(folder, true);
+            return 0;
+        }
+        StabilityTests();
         SettingsTests();
         AllTrafficTests();
         ConfigTests();
@@ -56,6 +86,136 @@ static class Program
         return failures == 0 ? 0 : 1;
     }
 
+    static void StabilityTests()
+    {
+        var temp = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var settings = Path.Combine(temp, "settings.json");
+            new Settings { Port = 1111 }.Save(settings);
+            using (File.Open(settings, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { new Settings { Port = 2222 }.Save(settings); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                Check(Settings.Load(settings).Port == 1111 && !Directory.EnumerateFiles(temp, "*.tmp").Any(),
+                    "Отказ записи настроек сохраняет прежний файл");
+            }
+            File.WriteAllText(settings, "{bad");
+            string? warning = null;
+            Settings.Load(settings, msg => warning = msg).Save(settings);
+            Check(warning != null && File.ReadAllText(Directory.GetFiles(temp, "*.broken").Single()) == "{bad",
+                "Повреждённые настройки сохраняются отдельно");
+            var v = new ViewState();
+            var selective = v.DnsHint;
+            v.RouteAllTraffic = true;
+            Check(selective.Contains("системному DNS") && v.DnsHint.Contains("без отката"),
+                "Подсказка DNS зависит от режима");
+            v.SaveError = "ошибка";
+            Check(!v.SaveHintVisible, "Настройки: при ошибке записи нет обещания сохранения");
+            var pid = Path.Combine(temp, "child.pid");
+            using var parent = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                { ArgumentList = { "--runner-parent", pid }, CreateNoWindow = true })!;
+            try
+            {
+                if (!SpinWait.SpinUntil(() => File.Exists(pid) && new FileInfo(pid).Length > 0, 8000))
+                    throw new Exception("Runner не запустил процесс");
+                using var child = System.Diagnostics.Process.GetProcessById(int.Parse(File.ReadAllText(pid)));
+                parent.Kill();
+                parent.WaitForExit(5000);
+                Check(child.WaitForExit(5000), "Runner: аварийное завершение родителя убивает движок");
+                if (!child.HasExited) child.Kill();
+            }
+            finally { if (!parent.HasExited) parent.Kill(); }
+            using var runner = new Runner(Environment.ProcessPath!);
+            for (int i = 0; i < 10; i++)
+            {
+                runner.Start(pid);
+                runner.Stop();
+                if (runner.Running) throw new Exception("Движок остался после Stop");
+            }
+            Check(!runner.Running, "Runner: 10 запусков и остановок");
+        }
+        finally { Directory.Delete(temp, true); }
+        UpdateTests();
+    }
+
+    static void UpdateTests()
+    {
+        string[] files = ["ViviTune.exe", "sing-box.exe", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
+        byte[] Archive(string[] names)
+        {
+            using var buffer = new MemoryStream();
+            using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+                foreach (var name in names)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                    writer.Write("new");
+                }
+            return buffer.ToArray();
+        }
+        static string Hash(byte[] data) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+        var data = Archive(files);
+        var json = $$$"""
+            {"tag_name":"v2.10.0","draft":false,"prerelease":false,"assets":[
+            {"name":"other.apk"},{"name":"ViviTune-2.10.0-win-x64.zip","size":{{{data.Length}}},"digest":"sha256:{{{Hash(data)}}}"}]}
+            """;
+        AppUpdate? Parse(string input, string current = "2.9.0") => AppUpdate.Parse(Encoding.UTF8.GetBytes(input), Version.Parse(current));
+        var update = Parse(json)!;
+        Check(update.Version == new Version(2,10,0), "Обновление: числовой порядок и точный ZIP Windows");
+        Check(Parse(json,"2.10.0.0") == null && Parse(json,"3.0.0") == null, "Обновление: без повторной установки и отката");
+        Check(Parse(json.Replace("false","true")) == null, "Обновление: черновики пропускаются");
+        Check(Parse(json.Replace("prerelease\":false","prerelease\":true")) == null, "Обновление: preview пропускается");
+        void Reject(Action action, string reason)
+        {
+            try { action(); Check(false, reason); }
+            catch (InvalidDataException) { Check(true, reason); }
+        }
+        Reject(() => Parse(json.Replace("sha256:", "md5:")), "Обновление: SHA-256 обязателен");
+        var app = typeof(AppUpdate).Assembly;
+        var actual = app.GetName().Version!;
+        (update with { Version = actual }).VerifyVersion(app.Location);
+        Reject(() => (update with { Version = new Version(actual.Major + 1, 0, 0) }).VerifyVersion(app.Location),
+            "Обновление: номер версии в файле не совпадает с тегом GitHub");
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var bad = Archive(["../settings.json", .. files.Skip(1)]);
+            Reject(() => new AppUpdate(update.Version, Hash(bad), bad.Length).Stage(dir, bad), "Обновление: запрет чужих путей");
+            Reject(() => update.Stage(dir, new byte[data.Length]), "Обновление: подмена архива");
+            foreach (var file in files) File.WriteAllText(Path.Combine(dir, file), "old");
+            var settings = Path.Combine(dir, "settings.json");
+            File.WriteAllText(settings, "keep");
+            var stage = update.Stage(dir, data);
+            try { UpdateInstall.Apply(dir, stage, _ => throw new IOException("test")); }
+            catch (IOException e) when (e.Message == "test") { }
+            Check(files.All(f => File.ReadAllText(Path.Combine(dir, f)) == "old"), "Обновление: откат при ошибке запуска");
+            stage = update.Stage(dir, data);
+            using (var interrupted = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                { ArgumentList = { "--interrupt-update", dir, stage }, CreateNoWindow = true })!)
+            {
+                Check(interrupted.WaitForExit(8000) && interrupted.ExitCode == 42 && UpdateInstall.Recover(dir)
+                      && files.All(f => File.ReadAllText(Path.Combine(dir, f)) == "old") && !UpdateInstall.Recover(dir),
+                    "Обновление: восстановление после аварийного завершения до подтверждения");
+            }
+            using (File.Open(Path.Combine(dir, "LICENSE.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { UpdateInstall.Apply(dir, update.Stage(dir, data), _ => throw new Exception("запуск при отказе записи")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                Check(files.All(f => File.ReadAllText(Path.Combine(dir, f)) == "old"), "Обновление: откат частичной установки");
+            }
+            UpdateInstall.Apply(dir, update.Stage(dir, data), id => UpdateInstall.StartAndWait(Environment.ProcessPath!, id));
+            var backup = Directory.GetDirectories(dir, "ViviTune-backup-*").Single();
+            Check(files.All(f => File.ReadAllText(Path.Combine(dir, f)) == "new" && File.ReadAllText(Path.Combine(backup, f)) == "old")
+                && File.ReadAllText(settings) == "keep", "Обновление: резервная копия и сохранение настроек");
+            var foreign = Directory.CreateDirectory(Path.Combine(dir, "ViviTune-backup-" + Guid.NewGuid().ToString("N"))).FullName;
+            File.WriteAllText(Path.Combine(foreign, "LICENSE.txt"), "user");
+            UpdateInstall.Apply(dir, update.Stage(dir, data), _ => { });
+            Check(!Directory.Exists(backup) && File.ReadAllText(Path.Combine(foreign, "LICENSE.txt")) == "user"
+                && Directory.GetDirectories(dir, "ViviTune-backup-*").Length == 2, "Храним одну свою копию, чужие папки не трогаем");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     static void ViewStateSubTests()
     {
         var now = new DateTime(2026, 10, 24, 12, 0, 0, DateTimeKind.Utc);
@@ -81,6 +241,10 @@ static class Program
         int sel = 0; string? last = null; v.SelectServerRequested += k => { sel++; last = k; };
         v.RequestSelectServer("D|-"); Check(sel == 0, "неподдерживаемый не выбирается");
         v.RequestSelectServer("C|h:443"); Check(sel == 1 && last == "C|h:443", "поддерживаемый выбирается");
+        v.State = ConnState.Checking;
+        v.RequestSelectServer("A|h:443");
+        Check(sel == 1, "Подключение: преждевременный выбор сервера игнорируется");
+        v.State = ConnState.Disconnected;
         v.SetSelected("C|h:443"); Check(v.Servers.Single(r => r.Selected).Key == "C|h:443", "SetSelected");
         v.SetVless("https://sub.example/x");
         Check(v.IsSubscription && v.CanFetch, "подписка: можно получить серверы");
@@ -219,6 +383,16 @@ static class Program
             var d2 = Path.Combine(root, "sites");
             var vs = new Settings { Mode = ProxyMode.Vless, VlessLink = Reality, Sites = new List<string> { "example.com", "1.2.3.4", "10.0.0.0/8" } };
             RuleFiles.Write(d2, vs, new Dictionary<string, string>());
+            var changed = vs.Clone();
+            changed.Apps = A(@"C:\game.exe");
+            changed.Sites = ["new.example"];
+            using (File.Open(P(d2, "sites"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { RuleFiles.Write(d2, changed, new Dictionary<string, string>()); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                Check(!Text(d2, "apps").Contains("game.exe") && Text(d2, "sites").Contains("example.com"),
+                    "RuleFiles: отказ замены второго файла откатывает первый");
+            }
             Check(Text(d2, "sites") == "{\"version\":3,\"rules\":[{\"domain_suffix\":[\"example.com\"]},{\"ip_cidr\":[\"1.2.3.4/32\",\"10.0.0.0/8\"]}]}"
                 && Text(d2, "apps") == "{\"version\":3,\"rules\":[]}", "RuleFiles VLESS: sites.json (domain_suffix и ip_cidr), без программ пустой apps.json");
             Check(RuleFiles.SitesJson(new[] { "example.com" }) == "{\"version\":3,\"rules\":[{\"domain_suffix\":[\"example.com\"]}]}"
@@ -505,6 +679,17 @@ static class Program
                     Check(ss.State == ConnState.Disconnected && ss.CurrentServer == null && changed.Count == 0 && ss.Pings.Count == 0 && !fb.Running && api.Selected == null,
                         "автовыбор: Disconnect посреди - отключено, ничего не выбрано и не сохранено");
             }
+            foreach (bool rollback in new[] { true, false })
+            {
+                var fb = new FakeSingBox();
+                var api = new FakeApi { Allow = (group, tag) => group == "proxy" || rollback && tag == "s1@chrome.exe" };
+                using var ss = new Session(Sub(K1), fb, NewCfg(), Up, Delay, new FakeVless(root, cache: Cache(), api: api).Deps);
+                ss.ConnectAsync().Wait(2000);
+                Check(!ss.SelectServer(K0) && (rollback
+                    ? ss.State == ConnState.Connected && ss.CurrentServer == K1 && api.Picked("s1")
+                    : ss.State == ConnState.Disconnected && !fb.Running && ss.Error != null),
+                    rollback ? "Отказ селектора: полный откат" : "Отказ отката: остановка туннеля с ошибкой");
+            }
             // ручной выбор
             {
                 var fb = new FakeSingBox(); var api = new FakeApi(); var fv = new FakeVless(root, cache: Cache(), api: api);
@@ -518,6 +703,8 @@ static class Program
                 lock (changed)
                     Check(!bad && ok && api.Picked("s0") && ss.CurrentServer == K0 && changed.Last() == K0, "SelectServer при подключении - Clash API, без перезапуска");
                 Check(fb.Starts == 1, "переключение не перезапускает sing-box");
+                api.Allow = (_, tag) => tag != "s2@chrome.exe";
+                Check(!ss.SelectServer(K2) && api.Picked("s0") && ss.CurrentServer == K0, "Откат к последнему подтверждённому выбору");
                 int pc = 0; ss.PingsChanged += _ => Interlocked.Increment(ref pc);
                 api.Delays["s0"] = 50; api.Delays["s1"] = 70;
                 Check(ss.PingConnected(CancellationToken.None) && pc == 3 && ss.Pings[K0] == 50 && ss.Pings[K1] == 70 && ss.Pings[K2] == null && api.MaxParallel == 1, "PingConnected: все по очереди, Pings по одному");
@@ -777,6 +964,26 @@ static class Program
         Check(Session.Pick(fa, prep with { Apps = ["chrome.exe", "Игра.exe"] }, "s2")
             && fa.Selects.SequenceEqual([("proxy", "s2"), ("proxy@chrome.exe", "s2@chrome.exe"), ("proxy@Игра.exe", "s2@Игра.exe")]),
             "Pick: сервер выбирается в общем selector и в каждой программе");
+
+        // Настоящий Clash API без TUN, все адреса тестовые и трафик к ним не отправляется.
+        var cfg = Path.GetTempFileName();
+        try
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            var secret = Guid.NewGuid().ToString("N");
+            File.WriteAllText(cfg, ConfigBuilder.BuildProbe(obs.Where(o => Str(o["tag"]) != "direct").ToArray(), port, secret));
+            using var engine = new Runner(SingBoxExe()!);
+            using var api = new ClashApi(port, secret);
+            engine.Start(cfg);
+            var live = prep with { Apps = ["chrome.exe", "Игра.exe"] };
+            bool started = Until(() => api.Get("/version", CancellationToken.None) is { Status: 200 }, 8000);
+            Check(started && Session.Pick(api, live, "s2") && Session.Pick(api, live with { Selected = "s2" }, "s1"),
+                "Clash API: выбор и обратное переключение трёх селекторов с чтением результата");
+        }
+        finally { File.Delete(cfg); }
 
         var pr = JsonNode.Parse(ConfigBuilder.BuildProbe(prep.Outbounds, 9091, "sec"))!.AsObject();
         Check(!pr.ContainsKey("inbounds") && Str(Obj(Obj(pr["experimental"])["clash_api"])["external_controller"]) == "127.0.0.1:9091"
@@ -2955,8 +3162,13 @@ static class Program
                 s.Apps[0].Enabled = false;
                 ss.AppsChanged();
                 lock (logs)
-                    Check(ss.State == ConnState.Connected && fb.Starts == 1 && logs.Any(l => l.StartsWith("Не удалось обновить правила: ")),
-                        "Session VLESS: правила не записались -> Connected, строка в логе");
+                    Check(ss.State == ConnState.Connected && fb.Starts == 1 && ss.Warnings.Any(w => w.Contains("правил"))
+                        && logs.Any(l => l.StartsWith("Не удалось обновить правила: ")),
+                        "Session VLESS: правила не записались -> предупреждение и лог");
+                File.Delete(RulesOf(cfg));
+                ss.AppsChanged();
+                Check(!ss.Warnings.Any(w => w.Contains("правил")) && Directory.Exists(RulesOf(cfg)),
+                    "Повторное применение после устранения ошибки снимает предупреждение");
             }
             {
                 // без программ и списков, только свой сайт
@@ -3208,7 +3420,8 @@ sealed class FakeApi : IClashApi
     public List<(string Group, string Tag)> Selects = new();
     // выбрано в group и в копии программы chrome.exe (Sub в тестах Session)
     public bool Picked(string tag) { lock (Selects) return Selects.LastOrDefault(x => x.Group == "proxy").Tag == tag && Selects.LastOrDefault(x => x.Group == "proxy@chrome.exe").Tag == tag + "@chrome.exe"; }
-    public bool Select(string group, string tag) { Selected = (group, tag); lock (Selects) Selects.Add((group, tag)); return true; }
+    public Func<string,string,bool>? Allow;
+    public bool Select(string group, string tag) { if (Allow?.Invoke(group, tag) == false) return false; Selected = (group, tag); lock (Selects) Selects.Add((group, tag)); return true; }
 }
 
 // Подмена VlessDeps: считает вызовы, запоминает id списков и адрес Clash API. По умолчанию имя не разрешается,

@@ -28,11 +28,15 @@
         </RadioButton>
       </StackPanel>
     </Border>
-    <Panel Grid.Column="1">
-      <ui:HomePage IsVisible="{Binding #NavHome.IsChecked}" />
-      <ui:AppsPage IsVisible="{Binding #NavApps.IsChecked}" />
-      <ui:LogPage IsVisible="{Binding #NavLog.IsChecked}" />
-      <ui:SettingsPage IsVisible="{Binding #NavSettings.IsChecked}" />
-    </Panel>
+    <DockPanel Grid.Column="1">
+      <TextBlock DockPanel.Dock="Top" Margin="24,8,24,0" Classes="error" TextWrapping="Wrap"
+                 Text="{Binding SaveError}" IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Panel>
+        <ui:HomePage IsVisible="{Binding #NavHome.IsChecked}" />
+        <ui:AppsPage IsVisible="{Binding #NavApps.IsChecked}" />
+        <ui:LogPage IsVisible="{Binding #NavLog.IsChecked}" />
+        <ui:SettingsPage Name="Preferences" IsVisible="{Binding #NavSettings.IsChecked}" />
+      </Panel>
+    </DockPanel>
   </Grid>
 </Window>

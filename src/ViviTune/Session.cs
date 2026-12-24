@@ -86,6 +86,7 @@ public sealed class Session : IDisposable
     const string NoAppsMsg = "Отключено: нет включённых приложений";
     const string VlessNoRulesMsg = "Отключено: нет включённых приложений, сайтов и списков";
     const string HotMsg = "Правила обновлены без перезапуска";
+    const string RuleWarning = "Новые правила не применены. Проверьте журнал и переподключитесь.";
     const string WarnPrefix = "ВНИМАНИЕ: ";
     const string NoUdpWarn = "UDP через этот прокси не работает: игры и голосовая связь могут не заработать.";
     const string BypassNoUdpWarn = "UDP через порт «Мимо Podkop» не работает: игры и голосовая связь в этих программах могут не заработать.";
@@ -213,7 +214,7 @@ public sealed class Session : IDisposable
             {
                 latest = snap; // при Checking его подхватит Connect
                 // правила те же, что у запущенного sing-box (убран/переключён выключенный, дубль имени): соединения не рвём
-                if (state == ConnState.Connected && SameRules(snap, applied!)) return;
+                if (state == ConnState.Connected && SameRules(snap, applied!) && !warnings.Contains(RuleWarning)) return;
                 if (state != ConnState.Checking)
                 {
                     t = ++ticket;
@@ -424,7 +425,7 @@ public sealed class Session : IDisposable
                 prev = applied!;
                 p = prep;
             }
-            if (SameRules(snap, prev)) break; // сошлись
+            if (SameRules(snap, prev) && !Warnings.Contains(RuleWarning)) break;
             // Копии новых списков качаем вне блокировок; уже имеющиеся (и у выключенных) используем снова.
             // Не загрузившийся при подключении или раньше заново не качаем: только включённые с прошлого применения.
             VlessPrep? newPrep = null;
@@ -451,14 +452,22 @@ public sealed class Session : IDisposable
                 lock (gate) ok = t == ticket && state == ConnState.Connected;
                 if (!ok) break; // отключили или пришло изменение новее: ничего не пишем
                 try { RuleFiles.Write(rulesDir, snap, (newPrep ?? p)?.ListFiles ?? new Dictionary<string, string>()); }
+                catch (RuleFiles.RollbackFailedException e) { StopInconsistent(e.Message); return; }
                 catch (Exception e) { err = e.Message; } // applied прежний: следующее изменение попробует снова
                 lock (gate)
                 {
                     ok = t == ticket && state == ConnState.Connected;
-                    if (ok)
+                    if (state == ConnState.Connected)
                     {
-                        if (newPrep != null) prep = prep == null ? newPrep : newPrep with { Selected = prep.Selected }; // выбор сервера мог смениться за время скачивания
-                        if (err == null) { applied = snap; first ??= prev; last = snap; }
+                        warnings = warnings.Where(w => w != RuleWarning).ToArray();
+                        if (err != null) warnings = [.. warnings, RuleWarning];
+                        else
+                        {
+                            if (newPrep != null) prep = newPrep with { Selected = prep?.Selected };
+                            applied = snap;
+                            first ??= prev;
+                            last = snap;
+                        }
                     }
                 }
             }
@@ -656,8 +665,43 @@ public sealed class Session : IDisposable
     }
 
     // Сервер подписки выбирается и в общем selector, и в selector'е каждой программы.
-    public static bool Pick(IClashApi a, VlessPrep p, string tag) =>
-        a.Select("proxy", tag) && p.Apps.All(n => a.Select(ConfigBuilder.PerApp("proxy", n), ConfigBuilder.PerApp(tag, n)));
+    public static bool Pick(IClashApi a, VlessPrep p, string tag)
+    {
+        var previous = p.Selected ?? throw new InvalidOperationException("Нет выбранного сервера.");
+        bool Select(string group, string target)
+        {
+            try { return a.Select(group, target); }
+            catch { return false; }
+        }
+        var undo = new Stack<(string Group, string Target)>();
+        bool Set(string group, string target, string old)
+        {
+            // При таймауте запрос мог дойти до движка, поэтому откатываем и последний селектор.
+            undo.Push((group, old));
+            return Select(group, target);
+        }
+        if (Set("proxy", tag, previous) && p.Apps.All(n => Set(ConfigBuilder.PerApp("proxy", n),
+            ConfigBuilder.PerApp(tag, n), ConfigBuilder.PerApp(previous, n)))) return true;
+        foreach (var (group, old) in undo)
+            if (!Select(group, old)) throw new IOException("Не удалось восстановить прежний сервер.");
+        return false;
+    }
+
+    // Под ops. Если откат не подтверждён, нельзя продолжать работу со смешанными маршрутами.
+    void StopInconsistent(string reason)
+    {
+        TrafficMeter? old;
+        var message = reason + " Туннель остановлен. Подключитесь заново.";
+        lock (gate)
+        {
+            if (state is not (ConnState.Connected or ConnState.Restarting)) return;
+            ticket++;
+            old = ToDisconnected(message);
+        }
+        old?.Dispose();
+        sb.Stop();
+        Raise(true, message);
+    }
 
     static Verdict ErrorVerdict(string error) => new(default, [], error, null);
 
@@ -740,18 +784,7 @@ public sealed class Session : IDisposable
             () => AutoServer,
             vless!.WatchEvery, vless.PingMs, vless.PingCap, pingGate,
             () => { lock (gate) return p.Keys.Where(kv => pings.ContainsKey(kv.Value)).ToDictionary(kv => kv.Key, kv => pings[kv.Value]); },
-            tag => // под sync watch: Reset (ручной выбор) ждёт, пока это переключение и обновление состояния закончатся
-            {
-                var key = p.Keys.GetValueOrDefault(tag);
-                if (key == null || !Pick(a, p, tag)) return false;
-                lock (gate)
-                {
-                    if (watch != w || state != ConnState.Connected || prep == null) return true; // отключили: переключать уже некому
-                    prep = prep with { Selected = tag };
-                    currentServer = key;
-                }
-                return true;
-            },
+            tag => SwitchServer(a, tag),
             (tag, ms) =>
             {
                 lock (gate)
@@ -781,28 +814,44 @@ public sealed class Session : IDisposable
     // Переключение сервера подписки без перезапуска (Clash API). Вызывать не в UI-потоке.
     public bool SelectServer(string key)
     {
-        IClashApi a; string tag; int e; ServerWatch? w; VlessPrep p;
+        IClashApi a; string tag; ServerWatch? w;
         lock (gate)
         {
             if (state != ConnState.Connected || api == null || prep is not { Selected: not null } cur) return false;
             var kv = cur.Keys.FirstOrDefault(x => x.Value == key);
             if (kv.Key == null) return false;
-            a = api; tag = kv.Key; e = epoch; w = watch; p = cur;
+            a = api; tag = kv.Key; w = watch;
         }
         // до Select и вне gate: ждёт идущее переключение watch и отменяет начатое (оно под sync, а внутри берёт gate)
         w?.Reset();
-        bool ok;
-        try { ok = Pick(a, p, tag); }
-        catch { ok = false; }
-        if (!ok) return false;
-        lock (gate)
-        {
-            if (state != ConnState.Connected || epoch != e) return false; // пока переключали, отключили или перезапустили
-            prep = prep! with { Selected = tag };
-            currentServer = key;
-        }
+        if (!SwitchServer(a, tag)) return false;
         ServerChanged?.Invoke(key);
         return true;
+    }
+
+    bool SwitchServer(IClashApi a, string tag)
+    {
+        lock (ops)
+        {
+            VlessPrep snapshot;
+            lock (gate)
+            {
+                if (api != a || state != ConnState.Connected || prep == null || !prep.Keys.ContainsKey(tag)) return false;
+                snapshot = prep;
+            }
+            try
+            {
+                if (!Pick(a, snapshot, tag)) return false;
+            }
+            catch (IOException e) { StopInconsistent(e.Message); return false; }
+            lock (gate)
+            {
+                if (api != a || state != ConnState.Connected) return false;
+                prep = snapshot with { Selected = tag };
+                currentServer = snapshot.Keys[tag];
+            }
+            return true;
+        }
     }
 
     // Пинг всех серверов подписки по очереди через запущенный sing-box; Pings обновляются по одному.

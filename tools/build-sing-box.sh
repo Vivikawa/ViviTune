@@ -1,10 +1,10 @@
 #!/bin/sh
-# Собирает sing-box.exe из podkop-engine (форк sing-box 1.14.9: https://github.com/podkop-net/sing-box)
+# Собирает sing-box.exe из podkop-engine (форк sing-box 1.14.11: https://github.com/podkop-net/sing-box)
 # в src/ViviTune/third_party/. Нужны git и Go 1.26+. Код берётся из нашего зеркала https://github.com/Vivikawa/sing-box.
 # Новый коммит форка: синхронизировать зеркало, поменять COMMIT и VERSION.
 set -e
-COMMIT=2cd24788c2cf1ccf97a9630f7ba221d072ab9b4a
-VERSION=1.14.9-pdk-r32
+COMMIT=e3b4eb31bf4ec8dc91419bdad5f55b5b4d9c92c5
+VERSION=1.14.11-pdk-r35
 dst="$(cd "$(dirname "$0")/.." && pwd)/src/ViviTune/third_party"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

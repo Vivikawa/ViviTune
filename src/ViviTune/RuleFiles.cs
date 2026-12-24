@@ -45,7 +45,13 @@ namespace ViviTune
         public static void Write(string rulesDir, Settings s, IReadOnlyDictionary<string, string> listFiles)
         {
             Directory.CreateDirectory(rulesDir);
-            void Put(string tag, byte[] bytes) => Replace(PathOf(rulesDir, tag), bytes);
+            var changes = new List<(string Path, byte[] Data, byte[]? Old)>();
+            void Put(string tag, byte[] bytes)
+            {
+                var path = PathOf(rulesDir, tag);
+                var old = Retry(() => File.Exists(path) ? File.ReadAllBytes(path) : null);
+                if (old == null || !old.AsSpan().SequenceEqual(bytes)) changes.Add((path, bytes, old));
+            }
             Put(Apps, Encoding.UTF8.GetBytes(ProcessJson(s.ProcessNames())));
             if (s.Mode == ProxyMode.Vless)
             {
@@ -55,12 +61,33 @@ namespace ViviTune
             }
             else
                 Put(Bypass, Encoding.UTF8.GetBytes(ProcessJson(s.BypassNames())));
+
+            int done = 0;
+            try
+            {
+                for (; done < changes.Count; done++) Replace(changes[done].Path, changes[done].Data);
+            }
+            catch
+            {
+                try
+                {
+                    while (done > 0)
+                    {
+                        var (path, _, old) = changes[--done];
+                        if (old == null) File.Delete(path);
+                        else Replace(path, old);
+                    }
+                }
+                catch (Exception e) { throw new RollbackFailedException(e); }
+                throw;
+            }
         }
+
+        public sealed class RollbackFailedException(Exception cause) : IOException("Не удалось восстановить правила.", cause);
 
         static void Replace(string path, byte[] bytes)
         {
-            if (Retry(() => File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))) return;
-            var tmp = path + ".tmp";
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 File.WriteAllBytes(tmp, bytes);

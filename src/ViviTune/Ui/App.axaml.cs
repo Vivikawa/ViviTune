@@ -28,7 +28,8 @@ namespace ViviTune.Ui
             bool autostart = desktop.Args?.Contains(Autostart.Flag) == true;
             var dir = AppContext.BaseDirectory;
             var settingsPath = Path.Combine(dir, "settings.json");
-            var settings = Settings.Load(settingsPath);
+            string? loadWarning = null;
+            var settings = Settings.Load(settingsPath, message => loadWarning = message);
             // подробный лог sing-box в файл — только если в settings.json есть SingBoxLog
             LogFile? devLog = settings.SingBoxLog != null ? new LogFile(Path.Combine(dir, "sing-box.log")) : null;
             devLog?.Write($"=== ViviTune {typeof(App).Assembly.GetName().Version?.ToString(3)} ===");
@@ -101,10 +102,9 @@ namespace ViviTune.Ui
             });
             // Очистка кэша DNS — по возможности: экспорт недокументирован, его сбой не должен ронять запуск.
             static string? Flush() { try { Native.FlushDns(); } catch { } return null; }
-            // папка недоступна для записи: работаем без сохранения
-            void Save() { try { settings.Save(settingsPath); } catch (Exception) { } }
             var state = new ViewState
             {
+                SaveError = loadWarning,
                 Ip = settings.Ip,
                 Port = settings.Port,
                 Mode = settings.Mode,
@@ -115,6 +115,17 @@ namespace ViviTune.Ui
                 IconPng = ProcessCatalog.IconPng,
                 AutoServer = settings.AutoServer
             };
+
+            bool Save()
+            {
+                try { settings.Save(settingsPath); state.SaveError = null; return true; }
+                catch (Exception e)
+                {
+                    state.SaveError = "Изменения не сохранены. Проверьте доступ к папке ViviTune и свободное место.";
+                    state.AddLog("Сохранение настроек: " + e.Message);
+                    return false;
+                }
+            }
 
             // Сводку по ссылке даёт движок (~70 мс): не в UI-потоке. Поле шлёт ссылку на каждый символ —
             // разбираем только последнюю, через 300 мс тишины
@@ -391,25 +402,28 @@ namespace ViviTune.Ui
                     });
                 });
             };
-            var selectChain = Task.CompletedTask; // выбор сервера по одному, не в UI-потоке
-            state.SelectServerRequested += key =>
+            bool selecting = false;
+            state.SelectServerRequested += async key =>
             {
-                settings.Server = key;
-                Save();
-                state.SetSelected(key);
-                if (session.State != ConnState.Connected) return;
-                selectChain = selectChain.ContinueWith(_ =>
+                if (selecting) return;
+                if (session.State == ConnState.Disconnected)
                 {
-                    bool ok;
-                    try { ok = session.SelectServer(key); } catch (Exception) { ok = false; }
-                    if (ok) return;
-                    // не вышло: возвращаем то, что реально выбрано
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (session.CurrentServer is not { } cur) return;
-                        settings.Server = cur; Save(); state.SetSelected(cur);
-                    });
-                }, TaskScheduler.Default);
+                    settings.Server = key;
+                    Save();
+                    state.SetSelected(key);
+                    return;
+                }
+                if (session.State != ConnState.Connected) return;
+                selecting = true;
+                state.SetSubError(null);
+                try
+                {
+                    // Только ServerChanged сохраняет подтверждённый выбор работающей сессии.
+                    if (!await Task.Run(() => session.SelectServer(key)) && session.State == ConnState.Connected)
+                        state.SetSubError("Переключиться не удалось. Остался прежний сервер.");
+                }
+                catch (Exception e) { state.AddLog("Смена сервера: " + e.Message); }
+                finally { selecting = false; }
             };
             state.SetAutoServerRequested += on =>
             {
@@ -499,6 +513,10 @@ namespace ViviTune.Ui
             });
 
             var window = new MainWindow(state);
+            UpdateController.Attach(window, state, () => session.State == ConnState.Disconnected && !runner.Running && !selecting,
+                () => auto?.Cancel(), () => desktop.Shutdown());
+            if (Program.UpdateReady != null)
+                window.Opened += (_, _) => Dispatcher.UIThread.Post(() => Program.UpdateReady.Set(), DispatcherPriority.Background);
 
             // Крестик и Alt+F4 прячут окно в трей, подключение остаётся. По-настоящему закрывают «Выход»
             // (Shutdown) и выключение Windows (другая CloseReason).

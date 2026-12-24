@@ -64,13 +64,13 @@ namespace ViviTune
         public string? SingBoxLog { get; set; }
 
         // Читает и v1 (Apps: ["путь"]), и v2 (Apps: [{Path, Enabled}]); неизвестные элементы пропускает.
-        public static Settings Load(string path)
+        public static Settings Load(string path, Action<string>? warn = null)
         {
             try
             {
                 var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
                 var s = new Settings();
-                if (root == null) return s;
+                if (root == null) throw new JsonException();
                 foreach (var kv in root)
                 {
                     if (kv.Key.Equals("Ip", StringComparison.OrdinalIgnoreCase) && kv.Value is JsonValue iv && iv.TryGetValue<string>(out var ip)) s.Ip = ip;
@@ -98,8 +98,15 @@ namespace ViviTune
                 }
                 return s;
             }
-            catch { return new Settings(); } // ponytail: нет файла или он битый: молча берём значения по умолчанию
+            catch (FileNotFoundException) { return new Settings(); }
+            catch (Exception)
+            {
+                warn?.Invoke("Не удалось прочитать настройки. Используются значения по умолчанию.");
+                return new Settings { preserveOriginal = true };
+            }
         }
+
+        bool preserveOriginal;
 
         static void ReadApps(JsonArray arr, List<AppEntry> into)
         {
@@ -116,7 +123,20 @@ namespace ViviTune
 
         public void Save(string path)
         {
-            File.WriteAllText(path, JsonSerializer.Serialize(this, Json.Settings));
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(stream, this, Json.Settings);
+                    stream.Flush(true);
+                }
+                if (preserveOriginal && File.Exists(path))
+                    File.Replace(temp, path, path + "." + Guid.NewGuid().ToString("N") + ".broken");
+                else File.Move(temp, path, overwrite: true);
+                preserveOriginal = false;
+            }
+            finally { File.Delete(temp); }
         }
 
         // null, если всё корректно; иначе текст ошибки для пользователя
