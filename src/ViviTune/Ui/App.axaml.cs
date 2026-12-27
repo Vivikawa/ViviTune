@@ -371,6 +371,7 @@ namespace ViviTune.Ui
             {
                 if (state.Pinging || state.Fetching || subCache == null) return;
                 var servers = subCache.Servers;
+                bool offline = session.State == ConnState.Disconnected;
                 state.Pinging = true;
                 foreach (var r in state.Servers.Where(r => r.Supported)) state.SetPinging(r.Key);
                 pingCts?.Cancel();
@@ -379,12 +380,15 @@ namespace ViviTune.Ui
                 {
                     try
                     {
-                        if (session.PingConnected(cts.Token, ShowTcp))
+                        if (offline)
+                        {
+                            if (session.State == ConnState.Disconnected) PingOffline(servers, cts.Token);
+                        }
+                        else if (session.PingConnected(cts.Token, ShowTcp))
                         {
                             // сервера без разрешённого адреса в пинг не входили: «нет ответа», а не прежнее значение
                             if (!cts.IsCancellationRequested) Dispatcher.UIThread.Post(state.MarkUnanswered);
                         }
-                        else if (session.State == ConnState.Disconnected) PingOffline(servers, cts.Token);
                     }
                     catch (Exception e) { Dispatcher.UIThread.Post(() => state.AddLog("Пинг серверов: " + e.Message)); }
                     Dispatcher.UIThread.Post(() => { state.Pinging = false; state.ResetPinging(); });

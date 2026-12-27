@@ -38,7 +38,7 @@ ViviTune запускает [sing-box](https://github.com/SagerNet/sing-box) в 
 
 ## Установка
 
-1. Скачайте `ViviTune-2.9.1-win-x64.zip` со страницы [Releases](../../releases/latest).
+1. Скачайте `ViviTune-2.9.2-win-x64.zip` со страницы [Releases](../../releases/latest).
 2. Распакуйте в отдельную папку, куда есть права на запись (например, `C:\Tools\ViviTune`, но не `Program Files`): настройки хранятся в `settings.json` рядом с программой.
 3. `sing-box.exe` должен лежать рядом с `ViviTune.exe`.
 4. Запустите `ViviTune.exe` и подтвердите запрос прав администратора.

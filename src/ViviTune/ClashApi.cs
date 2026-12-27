@@ -41,10 +41,19 @@ public sealed class ClashApi(int port, string secret) : IClashApi, IDisposable
 
     public int? Delay(string tag, int timeoutMs, CancellationToken ct)
     {
-        var path = "/proxies/" + Uri.EscapeDataString(tag) + "/delay?timeout=" + timeoutMs + "&url=";
-        var r = Get(path + Uri.EscapeDataString(VlessProbe.DelayUrl), ct);
-        if (r is not { Status: 200 } && !ct.IsCancellationRequested)
-            r = Get(path + Uri.EscapeDataString(VlessProbe.BackupUrl), ct);
+        if (timeoutMs <= 0 || ct.IsCancellationRequested) return null;
+        var path = "/proxies/" + Uri.EscapeDataString(tag) + "/delay?timeout=";
+        var sw = Stopwatch.StartNew();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(timeoutMs);
+        // Оставляем резервному сайту половину времени и всё, что не потратил основной.
+        int first = Math.Max(1, timeoutMs / 2);
+        using var primary = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+        primary.CancelAfter(first);
+        var r = Get(path + first + "&url=" + Uri.EscapeDataString(VlessProbe.DelayUrl), primary.Token);
+        long left = timeoutMs - sw.ElapsedMilliseconds;
+        if (r is not { Status: 200 } && left > 0 && !budget.IsCancellationRequested)
+            r = Get(path + left + "&url=" + Uri.EscapeDataString(VlessProbe.BackupUrl), budget.Token);
         if (r is not { Status: 200 }) return null;
         try
         {
@@ -94,13 +103,16 @@ public static class Pinger
     public static IReadOnlyDictionary<string, int?> Ping(IClashApi api, IReadOnlyList<string> tags, int perMs, TimeSpan? cap, Action<string, int?>? onResult, CancellationToken ct, Action<string>? beforeDelay = null)
     {
         var res = new Dictionary<string, int?>();
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         foreach (var t in tags)
         {
             if (ct.IsCancellationRequested || (cap != null && sw.Elapsed >= cap)) break;
             beforeDelay?.Invoke(t);
             if (ct.IsCancellationRequested) break;
-            var ms = api.Delay(t, perMs, ct);
+            int timeout = cap is { } limit ? (int)Math.Min(perMs, (limit - sw.Elapsed).TotalMilliseconds) : perMs;
+            if (timeout <= 0) break;
+            var ms = api.Delay(t, timeout, ct);
+            if (ct.IsCancellationRequested) break;
             res[t] = ms;
             onResult?.Invoke(t, ms);
         }

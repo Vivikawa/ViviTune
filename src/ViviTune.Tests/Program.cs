@@ -69,6 +69,7 @@ static class Program
         VlessConfigTests();
         SubscriptionConfigTests();
         PingerTests();
+        ClashDelayTests();
         SettingsV6Tests();
         SubSessionTests();
         ServerWatchTests();
@@ -573,6 +574,45 @@ static class Program
         Check(Pinger.Ping(new FakeApi(), ["a", "b"], 3000, null, null, cts.Token).Count == 0, "Pinger: отмена -> ничего не проверяет");
     }
 
+    static void ClashDelayTests()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var api = new ClashApi(((IPEndPoint)listener.LocalEndpoint).Port, "test");
+        using var guard = new CancellationTokenSource(10000);
+        TcpClient Request(string host, out int timeout)
+        {
+            var client = listener.AcceptTcpClientAsync(guard.Token).AsTask().GetAwaiter().GetResult();
+            client.ReceiveTimeout = 3000;
+            using var reader = new StreamReader(client.GetStream(), leaveOpen: true);
+            var line = reader.ReadLine()!;
+            while (reader.ReadLine() is { Length: > 0 }) { }
+            Check(line.Contains(host), "Clash Delay: запрос к " + host);
+            timeout = int.Parse(line.Split("timeout=")[1].Split('&')[0]);
+            return client;
+        }
+
+        var ping = Task.Run(() => Pinger.Ping(api, ["s0"], 5000, TimeSpan.FromSeconds(3), null, guard.Token));
+        using (var google = Request("www.gstatic.com", out int first))
+        {
+            Check(first is > 0 and <= 1500, "Clash Delay: общий лимит оставляет время на резерв");
+            Thread.Sleep(100);
+            google.GetStream().Write("HTTP/1.1 504 Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8);
+        }
+        using (var backup = Request("cp.cloudflare.com", out int left))
+        {
+            Check(left is > 0 and < 2950, "Clash Delay: резерв получает остаток лимита");
+            backup.GetStream().Write("HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"delay\":37}"u8);
+        }
+        Check(ping.Result["s0"] == 37, "Clash Delay: 504 Google → результат Cloudflare");
+
+        using var cancel = new CancellationTokenSource();
+        var stopped = Task.Run(() => api.Delay("s0", 3000, cancel.Token));
+        using var pending = Request("www.gstatic.com", out _);
+        cancel.Cancel();
+        Check(stopped.Wait(2000) && stopped.Result == null && !listener.Pending(), "Clash Delay: отмена не запускает резерв");
+    }
+
     static void SettingsV6Tests()
     {
         var p = Path.GetTempFileName();
@@ -756,6 +796,16 @@ static class Program
                 ss.Disconnect();
                 Check(!ss.SelectServer(K1) && !ss.PingConnected(CancellationToken.None) && ss.Pings.Count == 0, "после отключения SelectServer и PingConnected - false, Pings пусты");
             }
+            {
+                var cache = Cache() with { Servers = [Sv("A", "127.0.0.1"), Sv("B", "127.0.0.1")] };
+                var api = new FakeApi();
+                var fv = new FakeVless(root, cache: cache, api: api);
+                using var ss = new Session(Sub(cache.Servers[0].Key), new FakeSingBox(), NewCfg(), Up, Delay, fv.Deps);
+                ss.ConnectAsync().Wait(2000);
+                int tcp = 0;
+                bool done = ss.PingConnected(CancellationToken.None, (_, _) => { tcp++; ss.Disconnect(); });
+                Check(!done && tcp == 1 && api.Calls.Count == 0 && ss.Pings.Count == 0, "Disconnect после TCP прерывает HTTPS и остальные замеры");
+            }
             // проверка текущего сервера
             {
                 // три неудачи с галкой: переключение на самого быстрого из остальных, CurrentServer и события
@@ -811,14 +861,20 @@ static class Program
                 for (int i = 0; i < 100; i++) api.Proxy.Enqueue(null);
                 var fv = new FakeVless(root, cache: Cache(), api: api, watchEvery: TimeSpan.FromMilliseconds(20));
                 var downs = new List<(string, string?, int?)>();
-                using var ss = new Session(Sub(K1), fb, NewCfg(), Up, Delay, fv.Deps);
+                var settings = Sub(K1);
+                settings.AutoOverrides.Add(K2);
+                using var ss = new Session(settings, fb, NewCfg(), Up, Delay, fv.Deps);
                 ss.ServerDown += (c, b, m) => { lock (downs) downs.Add((c, b, m)); };
                 ss.ConnectAsync().Wait(2000);
                 bool first = Until(() => { lock (downs) return downs.Count > 0; });
                 Thread.Sleep(150);
                 lock (downs) Check(first && downs.Count == 1 && downs[0] == (K1, null, null), "watch в Session: ServerDown с ключом, один раз");
+                api.Delays["s1"] = 70;
+                api.Delays["s2"] = 10;
+                ss.PingConnected(CancellationToken.None);
                 Check(ss.SelectServer(K0), "SelectServer после Down");
                 Check(Until(() => { lock (downs) return downs.Count == 2; }) && downs[1].Item1 == K0, "SelectServer сбрасывает watch: снова сообщает");
+                lock (downs) Check(downs.Count == 2 && downs[1] == (K0, K1, 70), "watch: исключённый сервер быстрее, но не предлагается");
             }
             {
                 // PingConnected, пока watch пингует: общий затвор, по одному

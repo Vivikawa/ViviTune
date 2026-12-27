@@ -122,6 +122,7 @@ public sealed class Session : IDisposable
     int attempt;        // меняется при Connect/Disconnect: устаревшая проверка выходов ничего не запускает
     int ticket;         // номер последнего AppsChanged: перезапуск или горячее применение делает только он
     int epoch;          // меняется при каждом входе в Connected
+    CancellationTokenSource? activePing;
     CancellationTokenSource cts = new(); // отмена проверки после запуска; Disconnect отменяет и заменяет новым
     bool disposed;
     string? currentServer;                    // подписка: ключ сервера, на котором работает sing-box
@@ -226,7 +227,7 @@ public sealed class Session : IDisposable
                     else
                     {
                         schedule = true;
-                        if (state == ConnState.Connected) { state = ConnState.Restarting; entered = true; }
+                        if (state == ConnState.Connected) { _ = activePing?.CancelAsync(); state = ConnState.Restarting; entered = true; }
                     }
                 }
             }
@@ -793,7 +794,7 @@ public sealed class Session : IDisposable
             () => { lock (gate) return prep?.Selected ?? ""; },
             () => AutoServer,
             vless!.WatchEvery, vless.PingMs, vless.PingCap, pingGate,
-            () => { lock (gate) return p.Keys.Where(kv => tags.Contains(kv.Key) && pings.ContainsKey(kv.Value)).ToDictionary(kv => kv.Key, kv => pings[kv.Value]); },
+            () => { lock (gate) return tags.Where(t => pings.ContainsKey(p.Keys[t])).ToDictionary(t => t, t => pings[p.Keys[t]]); },
             tag => SwitchServer(a, tag),
             (tag, ms) =>
             {
@@ -864,7 +865,7 @@ public sealed class Session : IDisposable
         }
     }
 
-    // Пинг всех серверов подписки по очереди через запущенный sing-box; Pings обновляются по одному.
+    // false, если замер не начался или был прерван.
     public bool PingConnected(CancellationToken ct, Action<string, int?>? onTcp = null)
     {
         IClashApi a; VlessPrep p; int e;
@@ -873,16 +874,22 @@ public sealed class Session : IDisposable
             if (state != ConnState.Connected || api == null || prep is not { Selected: not null } p0) return false;
             a = api; p = p0; e = epoch;
         }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ct = linked.Token;
         try { pingGate.Wait(ct); } // watch может пинговать: по одному
-        catch (OperationCanceledException) { return true; }
+        catch (OperationCanceledException) { return false; }
         try
         {
+            lock (gate)
+            {
+                if (state != ConnState.Connected || epoch != e) return false;
+                activePing = linked;
+            }
             Pinger.Ping(a, p.Outbounds.Select(o => (string)o["tag"]!).ToList(), vless!.PingMs, null, (tag, ms) =>
             {
-                if (ct.IsCancellationRequested) return; // отменённый пинг не ответ
                 lock (gate)
                 {
-                    if (state != ConnState.Connected || epoch != e) return;
+                    if (ct.IsCancellationRequested) return;
                     pings = new Dictionary<string, int?>(pings) { [p.Keys[tag]] = ms };
                 }
                 PingsChanged?.Invoke(p.Keys[tag]);
@@ -890,12 +897,15 @@ public sealed class Session : IDisposable
             {
                 if (onTcp == null || !p.TcpEndpoints.TryGetValue(tag, out var ep)) return;
                 var ms = Pinger.TcpDelay(ep, vless.PingMs, ct);
-                lock (gate) if (state != ConnState.Connected || epoch != e || ct.IsCancellationRequested) return;
-                onTcp(p.Keys[tag], ms);
+                if (!ct.IsCancellationRequested) onTcp(p.Keys[tag], ms);
             });
         }
-        finally { pingGate.Release(); }
-        return true;
+        finally
+        {
+            lock (gate) activePing = null;
+            pingGate.Release();
+        }
+        return !ct.IsCancellationRequested;
     }
 
     // Также проверка «жив ли sing-box» сразу после входа в Connected.
@@ -938,6 +948,7 @@ public sealed class Session : IDisposable
     {
         var m = meter;
         meter = null;
+        _ = activePing?.CancelAsync();
         state = ConnState.Disconnected;
         error = err;
         udpOk = null;
