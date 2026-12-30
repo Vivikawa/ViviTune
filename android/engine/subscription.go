@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,8 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/common/sharelink"
+	"github.com/sagernet/sing-box/include"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 type entry struct {
@@ -125,27 +129,77 @@ func parseProfile(body string, h http.Header) (*profile, error) {
 	return p, nil
 }
 
-// FetchSubscription returns a complete replacement only after successful parsing.
-func FetchSubscription(raw string) (string, error) {
+var unavailable = errors.New("Подписка недоступна")
+
+func networkError(err error) error {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var network net.Error
+	switch {
+	case errors.As(err, &cert):
+		return fmt.Errorf("%w — ошибка сертификата", unavailable)
+	case errors.As(err, &dns):
+		return fmt.Errorf("%w — ошибка DNS", unavailable)
+	case errors.As(err, &network) && network.Timeout():
+		return fmt.Errorf("%w — истекло время ожидания", unavailable)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return fmt.Errorf("%w — соединение прервано", unavailable)
+	default:
+		return fmt.Errorf("%w — ошибка соединения", unavailable)
+	}
+}
+
+// Only retry encrypted subscriptions through their own previously selected server.
+func FetchSubscription(raw, via string) (string, error) {
 	u, e := url.Parse(raw)
 	if e != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", errors.New("Нужен HTTP(S)-адрес подписки")
 	}
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || (via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https") {
 			return errors.New("redirect")
 		}
 		return nil
 	}}
-	for _, ua := range []string{"ViviTune/0.2.0", "Happ/3.5.0"} {
-		req, e := http.NewRequest("GET", raw, nil)
+	if via == "" || u.Scheme != "https" {
+		return downloadProfile(client, raw, 20*time.Second)
+	}
+	data, err := downloadProfile(client, raw, 4*time.Second)
+	if !errors.Is(err, unavailable) {
+		return data, err
+	}
+	engine, err := standalone(include.Context(context.Background()), via)
+	if err != nil {
+		return "", unavailable
+	}
+	defer engine.Close()
+	proxy, ok := engine.Outbound().Outbound("proxy")
+	if !ok {
+		return "", unavailable
+	}
+	client.Transport = &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return proxy.DialContext(ctx, network, M.ParseSocksaddr(addr))
+	}}
+	defer client.CloseIdleConnections()
+	data, err = downloadProfile(client, raw, 6*time.Second)
+	if errors.Is(err, unavailable) {
+		return "", fmt.Errorf("%w (через выбранный сервер)", err)
+	}
+	return data, err
+}
+
+func downloadProfile(client *http.Client, raw string, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	for _, ua := range []string{"ViviTune/0.4.1", "Happ/3.5.0"} {
+		req, e := http.NewRequestWithContext(ctx, "GET", raw, nil)
 		if e != nil {
 			return "", errors.New("Некорректный адрес подписки")
 		}
 		req.Header.Set("User-Agent", ua)
 		resp, e := client.Do(req)
 		if e != nil {
-			return "", errors.New("Подписка недоступна")
+			return "", networkError(e)
 		}
 		const limit = 8 << 20
 		b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))

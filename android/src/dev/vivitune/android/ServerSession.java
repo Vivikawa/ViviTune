@@ -1,102 +1,126 @@
 package dev.vivitune.android;
 
 import android.content.SharedPreferences;
-import io.nekohasekai.engine.Engine;
+import io.nekohasekai.engine.*;
+import io.nekohasekai.libbox.CommandServer;
 import org.json.*;
-import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 final class ServerSession implements AutoCloseable {
-    final int port;
-    final String secret = UUID.randomUUID().toString();
-    final List<String> keys = new ArrayList<>();
+    private final List<String> keys = new ArrayList<>();
+    private final JSONArray rows;
     final JSONArray outbounds = new JSONArray();
-    final SharedPreferences prefs;
-    final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private final SharedPreferences prefs;
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private CommandServer server;
     private int current, failures;
-    private volatile boolean closed;
-    private boolean scanning;
+    private boolean closed;
+    private Probe watchProbe;
+    volatile ServerScan scan;
 
     ServerSession(SharedPreferences prefs, JSONObject cache) throws Exception {
         this.prefs = prefs;
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            port = socket.getLocalPort();
-        }
-        JSONArray rows = cache.getJSONArray("servers"), tags = new JSONArray();
-        String wanted = prefs.getString("chosen", "");
+        rows = cache.getJSONArray("servers");
+        JSONObject chosen = ServerScan.initial(rows, prefs, prefs.getBoolean("fastest", false));
+        if (chosen == null) throw new IllegalArgumentException();
+        JSONArray tags = new JSONArray();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.getJSONObject(i), out = row.optJSONObject("out");
             if (out == null) continue;
-            String key = row.getString("key"), tag = "s" + keys.size();
-            if (key.equals(wanted)) current = keys.size();
-            keys.add(key);
+            String tag = "s" + keys.size();
+            keys.add(row.getString("key"));
             tags.put(tag);
             outbounds.put(TunnelService.tune(out).put("tag", tag));
         }
-        if (keys.isEmpty()) throw new IllegalArgumentException();
+        current = keys.indexOf(chosen.getString("key"));
         outbounds.put(new JSONObject().put("type","selector").put("tag","proxy")
             .put("outbounds",tags).put("default","s" + current).put("interrupt_exist_connections",true));
+        outbounds.put(new JSONObject().put("type","direct").put("tag","tcp-check"));
     }
 
-    void start() {
+    void start(CommandServer server) {
+        this.server = server;
         prefs.edit().putString("chosen", keys.get(current)).remove("serverNotice").apply();
-        if (prefs.getBoolean("fastest", false)) scan();
+        if (prefs.getBoolean("fastest", false)) scan(false, "");
+        else worker.execute(this::watch);
         worker.scheduleWithFixedDelay(this::watch, 30, 30, TimeUnit.SECONDS);
     }
 
-    void pick(String key) {
+    synchronized void pick(String key) {
         int index = keys.indexOf(key);
-        if (!closed && index >= 0) worker.execute(() -> select(index));
+        if (closed || index < 0) return;
+        if (scan != null) scan.cancel();
+        if (watchProbe != null) { watchProbe.cancel(); watchProbe = null; }
+        worker.execute(() -> { if (select(index)) watch(); });
     }
 
-    private void select(int index) {
-        try {
-            Engine.serverAction(port, secret, "s" + index, true);
-            if (closed) return;
-            current = index; failures = 0;
-            prefs.edit().putString("chosen",keys.get(index)).remove("serverNotice").apply();
-        } catch (Exception e) { notice("Не удалось переключить сервер"); }
+    private synchronized boolean select(int index) {
+        if (closed || index < 0) return false;
+        if (!Engine.selectServer(server, "s" + index)) {
+            notice("Не удалось переключить сервер");
+            return false;
+        }
+        current = index;
+        failures = 0;
+        prefs.edit().putString("chosen",keys.get(index)).remove("serverNotice").apply();
+        return true;
     }
 
-    private int delay(int index) {
-        try { return (int) Engine.serverAction(port, secret, "s" + index, false); }
-        catch (Exception e) { return -1; }
-    }
     private void notice(String value) {
         if (!closed) prefs.edit().putString("serverNotice", value).apply();
     }
-    synchronized void scan() {
-        if (closed || scanning) return;
-        scanning = true;
+
+    synchronized void scan(boolean manual, String exclude) {
+        if (closed || scan != null) return;
+        if (watchProbe != null) { watchProbe.cancel(); watchProbe = null; }
+        ServerScan check = new ServerScan(prefs, manual);
+        scan = check;
         worker.execute(() -> {
             try {
-                JSONObject delays = new JSONObject();
-                int fastest = -1, best = Integer.MAX_VALUE;
-                for (int i = 0; i < keys.size() && !closed; i++) {
-                    int ms = delay(i);
+                check.run(rows, server, ServerScan.overrides(prefs), exclude);
+                synchronized (this) {
                     if (closed) return;
-                    delays.put(keys.get(i),ms);
-
-                    if (ms > 0 && ms < best) { best = ms; fastest = i; }
+                    check.results(prefs).apply();
+                    if (check.cancelled || !prefs.getBoolean("fastest",false)) return;
+                    if (check.best.isEmpty()) notice("Нет ответа от серверов для автовыбора");
+                    else if (check.best.equals(keys.get(current)) || select(keys.indexOf(check.best))) {
+                        failures = 0;
+                        notice("HTTPS " + check.bestMs + " мс");
+                    }
                 }
-                if (closed) return;
-                prefs.edit().putString("delays", delays.toString()).apply();
-                if (fastest >= 0 && fastest != current && prefs.getBoolean("fastest",false)) select(fastest);
-            } catch (JSONException ignored) {
-            } finally { synchronized (this) { scanning = false; } }
+            } catch (Exception e) {
+                synchronized (this) { notice("Не удалось проверить серверы"); }
+            } finally {
+                scan = null;
+            }
         });
     }
+
     private void watch() {
-        if (closed) return;
-        if (delay(current) > 0) { failures = 0; notice(""); return; }
-        if (++failures < 3) return;
-        failures = 0;
-        notice("Сервер не отвечает");
-        if (prefs.getBoolean("fastest",false)) scan();
+        Probe probe;
+        synchronized (this) {
+            if (closed || scan != null) return;
+            watchProbe = probe = Engine.newProbe();
+        }
+        int delay = probe.measure(server, outbounds.optJSONObject(current).toString(), false, 4500).getHttps();
+        synchronized (this) {
+            probe.cancel();
+            if (watchProbe != probe) return;
+            watchProbe = null;
+            if (closed || scan != null) return;
+            if (delay > 0) { failures = 0; notice("HTTPS " + delay + " мс"); return; }
+            if (++failures < 3) { notice("Нет ответа по HTTPS, повторим проверку"); return; }
+            failures = 0;
+            notice("Сервер не отвечает");
+            if (prefs.getBoolean("fastest", false)) scan(false, keys.get(current));
+        }
     }
+
     @Override public synchronized void close() {
         closed = true;
+        if (scan != null) scan.cancel();
+        if (watchProbe != null) watchProbe.cancel();
         worker.shutdownNow();
     }
 }

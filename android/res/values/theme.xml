@@ -1,0 +1,25 @@
+<resources>
+    <color name="launcher_bg">#141416</color>
+    <color name="background">#fafafa</color>
+    <color name="card">#ffffff</color>
+    <color name="surface">#f1f1f3</color>
+    <color name="line">#e2e2e6</color>
+    <color name="text">#151518</color>
+    <color name="muted">#62626c</color>
+    <color name="accent">#6d36d5</color>
+    <color name="aqua">#087a78</color>
+    <color name="error">#bd263f</color>
+    <color name="warning">#9c5205</color>
+    <style name="ViviTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+        <item name="android:colorControlNormal">@color/muted</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+</resources>

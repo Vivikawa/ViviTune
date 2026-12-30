@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.Build;
@@ -27,8 +28,8 @@ import io.nekohasekai.libbox.SetupOptions;
 import io.nekohasekai.libbox.SystemProxyStatus;
 
 public final class TunnelService extends VpnService implements CommandServerHandler {
-    static final String START = "dev.vivitune.android.START";
-    static final String STOP = "dev.vivitune.android.STOP";
+    private static final String START = "dev.vivitune.android.START";
+    private static final String STOP = "dev.vivitune.android.STOP";
     private static final String CHANNEL = "tunnel";
     private static final String CONNECTING = "Подключение…";
     private static final String CONNECTED = "Подключено";
@@ -36,6 +37,7 @@ public final class TunnelService extends VpnService implements CommandServerHand
     private static final String STOPPED = "Отключено";
     private static final ExecutorService ENGINE = Executors.newSingleThreadExecutor();
     private static volatile TunnelService active;
+    static long txBase, rxBase, startedAt;
     private final Handler main = new Handler(Looper.getMainLooper());
     private int latestStartId;
     private boolean destroyed;
@@ -51,6 +53,12 @@ public final class TunnelService extends VpnService implements CommandServerHand
         return active != null;
     }
 
+    static void setEnabled(Context context, boolean enabled) {
+        Intent intent = new Intent(context, TunnelService.class);
+        if (enabled) context.startForegroundService(intent.setAction(START));
+        else context.startService(intent.setAction(STOP));
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
@@ -61,6 +69,10 @@ public final class TunnelService extends VpnService implements CommandServerHand
         latestStartId = startId;
         String action = intent == null ? null : intent.getAction();
         if (START.equals(action)) {
+            int uid = android.os.Process.myUid();
+            txBase = android.net.TrafficStats.getUidTxBytes(uid);
+            rxBase = android.net.TrafficStats.getUidRxBytes(uid);
+            startedAt = android.os.SystemClock.elapsedRealtime();
             active = this;
             try {
                 startForeground(1, notification(CONNECTING));
@@ -102,18 +114,17 @@ public final class TunnelService extends VpnService implements CommandServerHand
                 String link = getSharedPreferences("vpn", MODE_PRIVATE).getString("link", "");
                 failure = "Проверьте параметры VLESS-ссылки";
                 android.content.SharedPreferences prefs = getSharedPreferences("vpn", MODE_PRIVATE);
-                String config;
+                JSONArray outbounds;
+                ServerSession session = null;
                 if (link.startsWith("http://") || link.startsWith("https://")) {
+                    failure = "Проверьте подписку и выбор серверов для авто";
                     if (!link.equals(prefs.getString("cacheUrl", ""))) throw new IllegalArgumentException();
-                    servers = new ServerSession(prefs, new JSONObject(prefs.getString("cache", "{}")));
-                    JSONObject root = new JSONObject(config(servers.outbounds.getJSONObject(0).toString()));
-                    JSONObject api = new JSONObject().put("external_controller", "127.0.0.1:" + servers.port)
-                            .put("secret", servers.secret);
-                    config = root.put("outbounds", servers.outbounds)
-                            .put("experimental", new JSONObject().put("clash_api",api)).toString();
+                    session = new ServerSession(prefs, new JSONObject(prefs.getString("cache", "{}")));
+                    outbounds = session.outbounds;
                 } else {
-                    config = config(Engine.decode(link));
+                    outbounds = new JSONArray().put(tune(new JSONObject(Engine.decode(link))));
                 }
+                String config = config(outbounds);
                 failure = "Не удалось подготовить VPN";
                 File base = getNoBackupFilesDir();
                 File snapshot = new File(base, "configuration.json");
@@ -132,7 +143,10 @@ public final class TunnelService extends VpnService implements CommandServerHand
                 server = new CommandServer(this, platform);
                 try {
                     server.startOrReloadService(config, new OverrideOptions());
-                    if (servers != null) servers.start();
+                    if (session != null) {
+                        session.start(server);
+                        servers = session;
+                    }
                 } finally {
                     Files.deleteIfExists(snapshot.toPath());
                 }
@@ -159,8 +173,7 @@ public final class TunnelService extends VpnService implements CommandServerHand
         return outbound;
     }
 
-    static String config(String decoded) throws Exception {
-        JSONObject outbound = tune(new JSONObject(decoded));
+    static String config(JSONArray outbounds) throws Exception {
         JSONObject tls = new JSONObject().put("enabled", true).put("server_name", "dns.quad9.net");
         JSONObject bootstrap = new JSONObject().put("type", "https").put("tag", "bootstrap")
                 .put("server", "9.9.9.9").put("tls", tls);
@@ -176,7 +189,7 @@ public final class TunnelService extends VpnService implements CommandServerHand
                 .put("default_domain_resolver", "bootstrap").put("rules",
                         new JSONArray().put(new JSONObject().put("port", 53).put("action", "hijack-dns")));
         return new JSONObject().put("log", new JSONObject().put("disabled", true)).put("dns", dns)
-                .put("inbounds", new JSONArray().put(tun)).put("outbounds", new JSONArray().put(outbound))
+                .put("inbounds", new JSONArray().put(tun)).put("outbounds", outbounds)
                 .put("route", route).toString();
     }
 
