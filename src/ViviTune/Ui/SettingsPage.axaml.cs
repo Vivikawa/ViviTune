@@ -14,6 +14,10 @@ namespace ViviTune.Ui
             PortBox.TextChanged += (_, _) => Push();
             DirectPortBox.TextChanged += (_, _) => Push();
             VlessBox.TextChanged += (_, _) => PushVless();
+            VlessBox.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsEnabledProperty && !VlessBox.IsEnabled) VlessBox.RevealPassword = false;
+            };
         }
 
         // Страницу показали снова: поля — как в ViewState (ссылку мог поменять App)

@@ -21,7 +21,7 @@ public static class Format
         return (b / (1024.0 * 1024 * 1024)).ToString("0.00", ic) + " ГБ";
     }
 
-    public static string Uptime(TimeSpan t) =>
+    public static string Uptime(TimeSpan t) => t < TimeSpan.Zero ? "00:00:00" :
         string.Create(CultureInfo.InvariantCulture, $"{(long)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}");
 
     // «1 приложение», «2 приложения», «5 приложений»

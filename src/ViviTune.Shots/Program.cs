@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -81,7 +82,7 @@ Shot(NavPage.Settings, "settings.png");
 var install = window.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Name == "InstallUpdate");
 var status = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Single(t => t.Name == "UpdateStatus");
 install.IsVisible = true;
-status.Text = "Доступна версия 2.10.1.";
+status.Text = "Доступна версия 2.10.2.";
 Shot(NavPage.Settings, "settings-update.png");
 CompactShot(NavPage.Settings, "settings-compact-update.png");
 install.IsVisible = false;
@@ -118,14 +119,38 @@ var linkBox = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name
 linkBox.SelectAll();
 if (linkBox.RevealPassword || linkBox.CanCopy || linkBox.Text != vlessLink)
     throw new InvalidOperationException("Ссылка должна быть скрыта до раскрытия пользователем");
-linkBox.RevealPassword = true;
+var eye = linkBox.GetVisualDescendants().OfType<ToggleButton>().Single();
+eye.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
 if (!linkBox.CanCopy) throw new InvalidOperationException("Не удаётся скопировать раскрытую ссылку");
+window.Hide();
+window.Show();
+Dispatcher.UIThread.RunJobs();
+if (linkBox.RevealPassword || linkBox.CanCopy || linkBox.Text != vlessLink)
+    throw new InvalidOperationException("Ссылка должна быть скрыта после возврата из трея");
+eye.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+if (!linkBox.RevealPassword) throw new InvalidOperationException("После возврата нельзя раскрыть ссылку повторно");
+window.WindowState = WindowState.Minimized;
+window.WindowState = WindowState.Normal;
+if (linkBox.RevealPassword) throw new InvalidOperationException("Ссылка осталась видимой после сворачивания");
+eye.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+s.State = ConnState.Checking;
+Dispatcher.UIThread.RunJobs();
+if (linkBox.RevealPassword || linkBox.IsEnabled)
+    throw new InvalidOperationException("Ссылка должна быть скрыта при блокировке поля");
+s.State = ConnState.Disconnected;
+linkBox.RevealPassword = true;
 linkBox.ClearSelection();
 window.ShowPage(NavPage.Home);
 window.ShowPage(NavPage.Settings);
 if (linkBox.RevealPassword) throw new InvalidOperationException("Ссылка осталась видимой при возврате в настройки");
 // Подписка: 5 серверов (один серый), пинги трёх цветов
 s.SetVless("https://sub.example.com/abc123");
+window.ShowPage(NavPage.Home);
+var power = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "Power");
+s.Fetching = true;
+if (power.IsEffectivelyEnabled) throw new InvalidOperationException("Подключение доступно во время загрузки подписки");
+s.Fetching = false;
+if (!power.IsEffectivelyEnabled) throw new InvalidOperationException("Подключение осталось заблокировано");
 s.AutoServer = true;
 Server Srv(string n) => new(n, System.Text.Json.Nodes.JsonNode.Parse("{\"type\":\"vless\",\"server\":\"h.example.com\",\"server_port\":443}")!.AsObject(), []);
 s.SetServers([

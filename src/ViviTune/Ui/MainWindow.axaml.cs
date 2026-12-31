@@ -13,6 +13,12 @@ namespace ViviTune.Ui
         {
             InitializeComponent();
             DataContext = state;
+            PropertyChanged += (_, e) =>
+            {
+                if ((e.Property == IsVisibleProperty && !IsVisible) ||
+                    (e.Property == WindowStateProperty && WindowState == WindowState.Minimized))
+                    Preferences.VlessBox.RevealPassword = false;
+            };
         }
 
         public void ShowPage(NavPage page) =>

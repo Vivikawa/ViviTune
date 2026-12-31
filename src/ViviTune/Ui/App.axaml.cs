@@ -79,7 +79,8 @@ namespace ViviTune.Ui
             static System.Net.IPAddress? Resolve(string name) =>
                 System.Net.Dns.GetHostAddresses(name).OrderBy(a => a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork).FirstOrDefault();
             // Скачанное при подключении показываем в Настройках (задаётся ниже, когда есть state и ShowSub)
-            Action<string, SubCache>? subFetched = null;
+            SubCache? subCache = null;
+            Action<SubCache, string?>? subFetched = null;
             var session = new Session(settings, runner, Path.Combine(dir, "config.json"), ProxyProbe.Probe, TimeSpan.FromSeconds(1), new VlessDeps
             {
                 Resolve = Resolve, // исключения ловит Session
@@ -90,11 +91,11 @@ namespace ViviTune.Ui
                     using var fetch = new Runner(Path.Combine(dir, "sing-box.exe")); // Job Object: умрёт вместе с нами
                     return ListStore.PrepareVia(Path.Combine(dir, "lists"), ids, fetch, proxy, DateTime.UtcNow);
                 },
-                LoadSub = url => SubStore.Load(subPath, url),
+                LoadSub = url => Volatile.Read(ref subCache) is { } c && c.Url == url ? c : SubStore.Load(subPath, url),
                 FetchSub = (url, old) =>
                 {
                     var r = FetchSub(url, old);
-                    if (r.Cache != null) subFetched?.Invoke(url, r.Cache); // Post внутри: вызов из потока Session
+                    if (r.Cache != null) subFetched?.Invoke(r.Cache, r.Error); // Post внутри: вызов из потока Session
                     return r;
                 },
                 Api = (p, s) => new ClashApi(p, s),
@@ -130,10 +131,9 @@ namespace ViviTune.Ui
             // Сводку по ссылке даёт движок (~70 мс): не в UI-потоке. Поле шлёт ссылку на каждый символ —
             // разбираем только последнюю, через 300 мс тишины
             // Подписка: серверы и сводка из subscription.json (без движка); файл читаем не в UI-потоке
-            SubCache? subCache = null; // только UI-поток
             void LoadSub(string link)
             {
-                subCache = null;
+                Volatile.Write(ref subCache, null);
                 state.SetSubError(null);
                 state.SetServers([], null);
                 state.SetSubInfo(null, null, DateTime.UtcNow);
@@ -141,17 +141,17 @@ namespace ViviTune.Ui
                 Task.Run(() =>
                 {
                     var c = SubStore.Load(subPath, link);
-                    Dispatcher.UIThread.Post(() => { if (state.VlessLink == link) ShowSub(c); });
+                    Dispatcher.UIThread.Post(() => { if (c != null && subCache == null && state.VlessLink == link) ShowSub(c); });
                 });
             }
-            void ShowSub(SubCache? c)
+            void ShowSub(SubCache c, string? warning = null)
             {
-                subCache = c;
-                if (c == null) return;
+                Volatile.Write(ref subCache, c);
+                state.SetSubError(warning);
                 state.SetServers(c.Servers, settings.Server, settings.AutoOverrides);
                 state.SetSubInfo(c.Info, c.FetchedUtc, DateTime.UtcNow);
             }
-            subFetched = (url, c) => Dispatcher.UIThread.Post(() => { if (state.IsSubUrl(url)) ShowSub(c); });
+            subFetched = (c, warning) => Dispatcher.UIThread.Post(() => { if (state.IsSubUrl(c.Url)) ShowSub(c, warning); });
             // «обновлено … назад» стареет и без новых данных
             var subAgeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             subAgeTimer.Tick += (_, _) => state.RefreshSubInfo(DateTime.UtcNow);
@@ -255,6 +255,10 @@ namespace ViviTune.Ui
             var toggleItem = new NativeMenuItem("Подключить");
             toggleItem.Click += (_, _) => state.RequestToggle();
             var tray = new TrayIcon { ToolTipText = "ViviTune: " + state.StatusText };
+            state.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ViewState.IsBusy)) toggleItem.IsEnabled = !state.IsBusy;
+            };
 
             // Строка «время · UDP · приложения» под статусом: раз в секунду, только при Connected.
             var detailTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -264,7 +268,7 @@ namespace ViviTune.Ui
                 var live = session.Live;
                 state.DetailText = state.State != ConnState.Connected || since == null ? ""
                     : settings.RouteAllTraffic
-                    ? $"{(DateTime.Now - since.Value):hh\\:mm\\:ss} · весь трафик через прокси"
+                    ? ViewState.DetailAll(DateTime.Now - since.Value)
                     : state.IsVless
                     ? ViewState.DetailVless(DateTime.Now - since.Value, state.Apps.Count(a => a.Enabled), settings.Lists.Count, settings.Sites.Count)
                     : ViewState.Detail(DateTime.Now - since.Value, session.UdpOk,
@@ -288,7 +292,6 @@ namespace ViviTune.Ui
                 UpdateDetail();
                 detailTimer.IsEnabled = state.State == ConnState.Connected;
                 toggleItem.Header = state.State == ConnState.Disconnected ? "Подключить" : "Отключить";
-                toggleItem.IsEnabled = !state.IsBusy; // как кнопка на Главной
                 tray.ToolTipText = "ViviTune: " + state.StatusText + (session.Warnings.Count > 0 ? " · есть предупреждения" : "");
             }
 
@@ -395,25 +398,31 @@ namespace ViviTune.Ui
                 });
             }
             state.PingRequested += StartPing;
-            state.FetchServersRequested += () =>
+            state.FetchServersRequested += async () =>
             {
-                if (!state.CanFetchNow) return;
+                if (!state.CanFetchNow || session.State != ConnState.Disconnected) return;
                 var link = state.VlessLink;
                 var old = subCache;
                 state.Fetching = true;
                 state.SetSubError(null);
-                Task.Run(() =>
+                try
                 {
-                    var r = FetchSub(link, old);
-                    Dispatcher.UIThread.Post(() =>
+                    var r = await Task.Run(() => FetchSub(link, old));
+                    if (state.VlessLink != link) return;
+                    if (r.Error != null || r.Cache == null)
                     {
-                        state.Fetching = false;
-                        if (state.VlessLink != link) return; // поле уже другое
-                        if (r.Cache == null) { state.SetSubError(r.Error ?? "Подписка не скачалась"); return; }
-                        ShowSub(r.Cache);
-                        StartPing();
-                    });
-                });
+                        state.SetSubError(r.Cache != null ? "Список не изменён. " + r.Error : r.Error ?? "Подписка не скачалась");
+                        return;
+                    }
+                    ShowSub(r.Cache);
+                }
+                catch (Exception)
+                {
+                    if (state.VlessLink == link) state.SetSubError("Не удалось обновить подписку.");
+                    return;
+                }
+                finally { state.Fetching = false; }
+                StartPing();
             };
             bool selecting = false;
             state.SelectServerRequested += async key =>
@@ -452,6 +461,8 @@ namespace ViviTune.Ui
             };
 
             CancellationTokenSource? auto = null; // попытки подключения при автозапуске
+            // Загрузка могла начаться, пока отменяли пинг или ждали следующую попытку автозапуска.
+            Task ConnectIfReady() => state.Fetching ? Task.CompletedTask : session.ConnectAsync();
             state.ToggleRequested += async () =>
             {
                 auto?.Cancel(); // пользователь решил сам: попытки автозапуска больше не нужны
@@ -462,7 +473,7 @@ namespace ViviTune.Ui
                         // пробный sing-box должен остановиться до подключения: два процесса и пинги рядом не нужны
                         pingCts?.Cancel();
                         await Task.WhenAny(pingTask, Task.Delay(5000));
-                        await session.ConnectAsync();
+                        await ConnectIfReady();
                     }
                     else await Task.Run(session.Disconnect); // может ждать перезапуска до ~3 с: не в UI-потоке
                 }
@@ -606,7 +617,7 @@ namespace ViviTune.Ui
             {
                 bool ok = await Autostart.Connect(async () =>
                 {
-                    try { await session.ConnectAsync(); }
+                    try { await ConnectIfReady(); }
                     catch (Exception e) { state.AddLog("Ошибка: " + e.Message); }
                     return session.State != ConnState.Disconnected;
                 }, valid ? 3 : 1, TimeSpan.FromSeconds(10), n => state.AddLog($"Автозапуск: попытка {n} из 3"), ct);

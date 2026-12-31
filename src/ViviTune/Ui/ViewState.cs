@@ -110,8 +110,7 @@ public sealed class ViewState : Observable
         }
     }
 
-    // Проверка или перезапуск: кольцо крутится, кнопка неактивна.
-    public bool IsBusy => state is ConnState.Checking or ConnState.Restarting;
+    public bool IsBusy => state is ConnState.Checking or ConnState.Restarting || (state == ConnState.Disconnected && Fetching);
     public bool IsConnected => state == ConnState.Connected;
 
     public string StatusText => state switch
@@ -119,6 +118,7 @@ public sealed class ViewState : Observable
         ConnState.Checking => IsVless ? "Проверяю сервер…" : "Проверяю прокси…",
         ConnState.Restarting => "Перезапуск…",
         ConnState.Connected => "Подключено",
+        _ when Fetching => "Обновляю подписку…",
         _ => "Отключено"
     };
 
@@ -198,7 +198,7 @@ public sealed class ViewState : Observable
     string subInfoText = "";
     public bool IsSubscription => isSubscription;
     public bool CanFetch => isSubscription && SettingsEditable;
-    public bool Fetching { get => fetching; set { if (Set(ref fetching, value)) Notify(nameof(CanPing), nameof(CanFetchNow)); } }
+    public bool Fetching { get => fetching; set { if (Set(ref fetching, value)) Notify(nameof(CanPing), nameof(CanFetchNow), nameof(IsBusy), nameof(StatusText)); } }
     public bool CanFetchNow => CanFetch && !fetching && !pinging;
     // идёт пинг: «Проверить пинг» недоступна (два пинга не накладываются)
     public bool Pinging { get => pinging; set { if (Set(ref pinging, value)) Notify(nameof(CanPing), nameof(CanFetchNow)); } }
@@ -449,24 +449,29 @@ public sealed class ViewState : Observable
     // UDP неизвестен — без протоколов, нулевая часть не пишется.
     public static string Detail(TimeSpan up, bool? udp, int proxyApps, int bypassApps)
     {
-        var time = Format.Uptime(up < TimeSpan.Zero ? TimeSpan.Zero : up);
+        var time = Format.Uptime(up);
         var u = udp switch { true => " · TCP + UDP", false => " · только TCP", null => "" };
         var p = proxyApps > 0 ? $" · {proxyApps} через прокси" : "";
         var d = bypassApps > 0 ? $" · {bypassApps} мимо Podkop" : "";
         return time + u + p + d;
     }
 
+    public static string DetailAll(TimeSpan up) => Format.Uptime(up) + " · весь трафик через прокси";
+
     // Строка под статусом в VLESS: «00:12:03 · 2 приложения · 3 списка · 1 сайт»; нулевые части не пишутся.
     public static string DetailVless(TimeSpan up, int apps, int lists, int sites)
     {
-        var s = Format.Uptime(up < TimeSpan.Zero ? TimeSpan.Zero : up);
+        var s = Format.Uptime(up);
         if (apps > 0) s += " · " + Format.Plural(apps, "приложение", "приложения", "приложений");
         if (lists > 0) s += " · " + Format.Plural(lists, "список", "списка", "списков");
         if (sites > 0) s += " · " + Format.Plural(sites, "сайт", "сайта", "сайтов");
         return s;
     }
 
-    public void RequestToggle() => ToggleRequested?.Invoke();
+    public void RequestToggle()
+    {
+        if (!IsBusy) ToggleRequested?.Invoke();
+    }
     public void RequestAddApp(string path) => AddAppRequested?.Invoke(path, directTab && !IsVless); // в VLESS «Сайты» — не список программ: всё в Apps
     public void RequestRemoveApp(string path) => RemoveAppRequested?.Invoke(path);
     public void RequestSetAppEnabled(string path, bool enabled) => SetAppEnabledRequested?.Invoke(path, enabled);

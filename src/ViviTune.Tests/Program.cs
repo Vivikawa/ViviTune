@@ -262,6 +262,18 @@ static class Program
         v.State = ConnState.Disconnected;
         v.Mode = ProxyMode.Vless; v.SetSelected("B|h:443");
         Check(v.ProxyLabel == "VLESS · B", "Главная: имя выбранного сервера");
+        int toggles = 0;
+        v.ToggleRequested += () => toggles++;
+        v.Fetching = true;
+        v.RequestToggle();
+        Check(v.IsBusy && toggles == 0 && !v.CanFetchNow && !v.CanPing, "загрузка подписки блокирует подключение из окна и трея");
+        v.State = ConnState.Connected;
+        v.RequestToggle();
+        Check(!v.IsBusy && toggles == 1, "отключение доступно даже при незавершённой загрузке");
+        v.State = ConnState.Disconnected;
+        v.Fetching = false;
+        v.RequestToggle();
+        Check(!v.IsBusy && toggles == 2 && v.CanFetchNow, "после загрузки подписки подключение снова доступно");
         v.SetVless("vless://x@h:1"); Check(!v.IsSubscription, "одиночная ссылка — не подписка");
         // авто-галка: уведомляет и без изменения; событие только при изменении
         int ev = 0, notes = 0; v.SetAutoServerRequested += _ => ev++;
@@ -1325,7 +1337,7 @@ static class Program
             var r5 = SubStore.Refresh("https://s", _ => (404, NoHeaders, ""), okAll, oldGood, Save, t0);
             Check(r5.Cache == null && r5.Error == "Подписка не скачалась: HTTP 404" && saves == 3, "ошибка сети - ошибка Fetch, без сохранения");
             var r6 = SubStore.Refresh("https://s", _ => oneLink, okAll, oldGood, _ => throw new IOException("диск"), t0);
-            Check(r6.Cache != null, "папка недоступна для записи - работаем без кэша на диске");
+            Check(r6.Cache != null && r6.Error != null, "при отказе записи есть предупреждение и копия для текущей сессии");
         }
         // ключи
         var info = new SubInfo("T", 12, 5, 100, DateTimeOffset.FromUnixTimeSeconds(1793106853));
@@ -1348,7 +1360,16 @@ static class Program
             var back = SubStore.Load(path, cache.Url);
             Check(back != null && back.Servers.Count == cache.Servers.Count && back.Servers[0].Server!.Outbound.ToJsonString() == cache.Servers[0].Server!.Outbound.ToJsonString() && back.Info == cache.Info, "кэш: туда и обратно");
             Check(back != null && back.Servers.Select(s => s.Key).SequenceEqual(list.Select(s => s.Key)) && back.Servers[^1].Error == "не поддерживается: vmess" && back.FetchedUtc == now, "кэш: ключи, причины, время");
-            Check(!File.Exists(path + ".tmp"), "кэш: tmp убран");
+            Check(!Directory.EnumerateFiles(dir, "subscription.json*.tmp").Any(), "кэш: tmp убран");
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var failed = SubStore.Refresh(cache.Url, _ => (200, NoHeaders, "vless://u@h:1#new"),
+                    _ => (cache.Servers[0].Server, null), cache, c => SubStore.Save(path, c), now);
+                Check(failed.Error != null && !failed.Error.Contains(cache.Url) && failed.Cache != null,
+                    "отказ замены файла подписки виден без вывода секретного URL");
+            }
+            Check(SubStore.Load(path, cache.Url)?.Servers[0].Key == cache.Servers[0].Key && !Directory.EnumerateFiles(dir, "subscription.json*.tmp").Any(),
+                "отказ замены сохраняет старую подписку и не оставляет временный файл с ключами");
             Check(SubStore.Load(path, "https://other") == null, "кэш другой подписки не берётся");
             Check(SubStore.Load(Path.Combine(dir, "none.json"), cache.Url) == null, "нет файла — null");
             File.WriteAllText(path2, "{битый"); Check(SubStore.Load(path2, cache.Url) == null, "битый кэш — null");
@@ -2078,6 +2099,9 @@ static class Program
         Check(ViewState.Detail(TimeSpan.FromSeconds(5), false, 1, 0) == "00:00:05 · только TCP · 1 через прокси", "ViewState.Detail: без UDP, нулевая часть не пишется");
         Check(ViewState.Detail(TimeSpan.FromSeconds(5), null, 0, 3) == "00:00:05 · 3 мимо Podkop", "ViewState.Detail: прокси не жив -> без протоколов");
         Check(ViewState.Detail(TimeSpan.FromSeconds(-3), true, 1, 0) == "00:00:00 · TCP + UDP · 1 через прокси", "ViewState.Detail: отрицательное время -> 00:00:00");
+        foreach (var (seconds, expected) in new[] { (86399, "23:59:59"), (86400, "24:00:00"), (86401, "24:00:01"), (360000, "100:00:00") })
+            Check(ViewState.DetailAll(TimeSpan.FromSeconds(seconds)) == expected + " · весь трафик через прокси",
+                "весь трафик: таймер не сбрасывается, " + expected);
 
         var w = new ViewState();
         w.SyncApps(A(@"C:\a\chrome.exe", @"C:\b\Game.exe"), new List<AppEntry> { new() { Path = @"C:\q\qbittorrent.exe", Enabled = false } });
