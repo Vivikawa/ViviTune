@@ -23,7 +23,7 @@ $classes = New-Item -ItemType Directory (Join-Path $stage 'classes')
 $assets = New-Item -ItemType Directory (Join-Path $stage 'assets')
 Copy-Item "$PSScriptRoot/../LICENSE" "$assets/LICENSE.txt"
 Copy-Item "$PSScriptRoot/ZXing-LICENSE.txt" $assets
-Set-Content "$assets/engine-source.txt" 'Podkop Engine 1.14.11-r35 (GPL-3.0-or-later): https://github.com/podkop-net/sing-box/tree/e3b4eb31bf4ec8dc91419bdad5f55b5b4d9c92c5'
+Set-Content "$assets/engine-source.txt" 'Podkop Engine 1.14.12-r36 (GPL-3.0-or-later): https://github.com/podkop-net/sing-box/tree/e01bbc4d12e0e84a89e486af01033bfa1334aa63'
 Push-Location $stage
 try {
     jar xf $Aar

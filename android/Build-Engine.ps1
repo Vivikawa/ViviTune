@@ -1,11 +1,11 @@
-# Build from an isolated checkout of the same Podkop revision as ViviTune 2.9.2.
+# Build from an isolated checkout of the pinned Podkop revision.
 param(
     [Parameter(Mandatory)][string]$OutputDir,
     [string]$Sdk = $env:ANDROID_HOME
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$commit = 'e3b4eb31bf4ec8dc91419bdad5f55b5b4d9c92c5'
+$commit = 'e01bbc4d12e0e84a89e486af01033bfa1334aa63'
 $env:ANDROID_HOME = (Resolve-Path $Sdk).Path
 $env:ANDROID_NDK_HOME = Join-Path $env:ANDROID_HOME 'ndk/28.2.13676358'
 $env:GOTOOLCHAIN = 'go1.26.12'
@@ -23,7 +23,7 @@ try {
     $env:PATH = "$OutputDir;$env:PATH"
     go install github.com/sagernet/gomobile/cmd/gomobile github.com/sagernet/gomobile/cmd/gobind
     go test ./vivitune-binding
-    $flags = '-X github.com/sagernet/sing-box/constant.Version=1.14.11-pdk-r35 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid='
+    $flags = '-X github.com/sagernet/sing-box/constant.Version=1.14.12-pdk-r36 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid='
     & "$OutputDir/gomobile.exe" bind -target android/arm64 -androidapi 26 -javapkg io.nekohasekai -libname box -trimpath -ldflags $flags -tags 'with_gvisor,with_quic,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0' -o "$OutputDir/libbox.aar" ./experimental/libbox ./vivitune-binding
 } finally {
     Pop-Location
