@@ -8,6 +8,10 @@ import com.google.zxing.qrcode.QRCodeWriter;
 
 public final class AndroidTest {
     public static void main(String[] args) throws Exception {
+        assert MainActivity.matchesApp("Почта", "com.example.Mail", "поч");
+        assert MainActivity.matchesApp("Почта", "com.example.Mail", "example.mail");
+        assert MainActivity.matchesApp("Почта", "com.example.Mail", "");
+        assert !MainActivity.matchesApp("Почта", "com.example.Mail", "games");
         assert MainActivity.validProfile("https://example.org/sub?token=test");
         assert MainActivity.validProfile("http://127.0.0.1:8080/sub");
         for(String invalid : new String[]{"", "example.org", "https://", "https:///no-host", "https://example.org:65536",

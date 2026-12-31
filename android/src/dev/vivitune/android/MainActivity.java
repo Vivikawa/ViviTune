@@ -241,6 +241,8 @@ public final class MainActivity extends Activity implements SharedPreferences.On
         all.setId(View.generateViewId());selected.setId(View.generateViewId());all.setText("Все приложения");selected.setText("Только выбранные приложения");
         for(RadioButton b:new RadioButton[]{all,selected}){b.setMinHeight(dp(48));b.setTextSize(15);modes.addView(b);}
         modes.check(prefs.getBoolean("selected",false)?selected.getId():all.getId());routing.addView(modes);apps=button(routing,"",this::chooseApps);
+        style(apps,ink,surface,line,10);
+        apps.setCompoundDrawablesWithIntrinsicBounds(icon(R.drawable.ic_route,accent),null,null,null);
         modes.setOnCheckedChangeListener((g,id)->{prefs.edit().putBoolean("selected",selected.isChecked()).apply();refreshApps();});refreshApps();
 
         LinearLayout tiles=card(settings);tiles.setPadding(dp(16),dp(2),dp(16),dp(2));
@@ -422,7 +424,10 @@ public final class MainActivity extends Activity implements SharedPreferences.On
     private String source(){return link.getText().toString().trim();}
     private boolean subscription(){String s=source();return s.startsWith("http://")||s.startsWith("https://");}
     private boolean cached(){return subscription()&&source().equals(prefs.getString("cacheUrl",""))&&cache.optJSONArray("servers")!=null;}
-    private void refreshApps(){route.setText(selected.isChecked()?"Выбрано приложений · "+packages.size():"Все приложения");apps.setVisibility(selected.isChecked()?View.VISIBLE:View.GONE);apps.setText("Выбрать приложения ("+packages.size()+")");}
+    private void refreshApps(){route.setText(selected.isChecked()?"Выбрано приложений · "+packages.size():"Все приложения");apps.setVisibility(selected.isChecked()?View.VISIBLE:View.GONE);apps.setText("Выбрать приложения · "+packages.size());}
+    static boolean matchesApp(String label, String name, String query) {
+        return label.toLowerCase(Locale.ROOT).contains(query) || name.toLowerCase(Locale.ROOT).contains(query);
+    }
     private void chooseApps() {
         PackageManager pm = getPackageManager();
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -439,25 +444,113 @@ public final class MainActivity extends Activity implements SharedPreferences.On
             int byLabel = collator.compare(labels.get(a), labels.get(b));
             return byLabel != 0 ? byLabel : a.compareTo(b);
         });
-        String[] rows = new String[names.size()];
-        boolean[] checked = new boolean[names.size()];
         Set<String> draft = new HashSet<>(packages);
-        draft.retainAll(names);
-        for (int i = 0; i < names.size(); i++) {
-            String name = names.get(i);
-            rows[i] = labels.get(name) + "\n" + name;
-            checked[i] = draft.contains(name);
-        }
-        new AlertDialog.Builder(this).setTitle("Приложения через VPN")
-                .setMultiChoiceItems(rows, checked, (dialog, i, enabled) -> {
-                    if (enabled) draft.add(names.get(i));
-                    else draft.remove(names.get(i));
-                })
-                .setPositiveButton("Сохранить", (dialog, which) -> {
-                    packages = draft;
-                    prefs.edit().putStringSet("packages", new HashSet<>(packages)).apply();
-                    refreshApps();
-                }).setNegativeButton("Отмена", null).show();
+        draft.retainAll(labels.keySet());
+        Dialog dialog = new Dialog(this, R.style.ViviTheme);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        LinearLayout root = column();
+        root.setFitsSystemWindows(true);
+        root.setFocusableInTouchMode(true);
+        LinearLayout content = column();
+        content.setPadding(dp(18), dp(18), dp(18), dp(14));
+        root.addView(content, -1, -1);
+        title(content, "Приложения через VPN", 24);
+        gap(content, 16);
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Поиск по названию или пакету");
+        search.setHintTextColor(muted);
+        search.setTextColor(ink);
+        search.setTextSize(15);
+        search.setBackground(shape(surface, line, 10));
+        search.setCompoundDrawablesWithIntrinsicBounds(icon(R.drawable.ic_search, muted), null, null, null);
+        search.setCompoundDrawablePadding(dp(10));
+        search.setPadding(dp(12), dp(10), dp(12), dp(10));
+        search.setMinHeight(dp(48));
+        content.addView(search);
+        gap(content, 14);
+        LinearLayout panel = card(content);
+        panel.setPadding(dp(12), dp(4), dp(12), dp(4));
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) panel.getLayoutParams();
+        lp.height = 0;
+        lp.weight = 1;
+        LinearLayout header = row(panel);
+        header.setPadding(dp(4), dp(10), dp(4), dp(12));
+        TextView total = text(header, "На устройстве · " + names.size(), 14, muted);
+        equal(total);
+        TextView count = text(header, "Выбрано · " + draft.size(), 14, aqua);
+        count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        rule(panel);
+        ListView results = new ListView(this);
+        results.setDivider(new ColorDrawable(line));
+        results.setDividerHeight(1);
+        panel.addView(results, -1, -1);
+        TextView none = text(panel, "Приложения не найдены", 15, muted);
+        none.setGravity(Gravity.CENTER);
+        none.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
+        results.setEmptyView(none);
+        List<String> shown = new ArrayList<>(names);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_multiple_choice, shown) {
+            @Override public View getView(int position, View recycled, ViewGroup parent) {
+                CheckedTextView item = (CheckedTextView) super.getView(position, recycled, parent);
+                if (recycled == null) {
+                    item.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
+                    item.setMinHeight(dp(68));
+                    item.setPadding(dp(4), dp(10), dp(4), dp(10));
+                    item.setCompoundDrawablePadding(dp(12));
+                    item.setTextColor(ink);
+                    item.setTextSize(16);
+                    item.setMaxLines(2);
+                    item.setEllipsize(TextUtils.TruncateAt.END);
+                }
+                String name = getItem(position);
+                Drawable appIcon;
+                try { appIcon = pm.getApplicationIcon(name); }
+                catch (PackageManager.NameNotFoundException e) { appIcon = pm.getDefaultActivityIcon(); }
+                appIcon.setBounds(0, 0, dp(38), dp(38));
+                item.setCompoundDrawablesRelative(appIcon, null, null, null);
+                SpannableString caption = new SpannableString(labels.get(name) + "\n" + name);
+                int start = caption.length() - name.length();
+                caption.setSpan(new ForegroundColorSpan(muted), start, caption.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                caption.setSpan(new RelativeSizeSpan(0.8f), start, caption.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                item.setText(caption);
+                item.setChecked(draft.contains(name));
+                return item;
+            }
+        };
+        results.setAdapter(adapter);
+        results.setOnItemClickListener((parent, view, position, id) -> {
+            String name = shown.get(position);
+            if (!draft.remove(name)) draft.add(name);
+            ((CheckedTextView) view).setChecked(draft.contains(name));
+            count.setText("Выбрано · " + draft.size());
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void afterTextChanged(Editable s) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s.toString().trim().toLowerCase(Locale.ROOT);
+                shown.clear();
+                for (String name : names) if (matchesApp(labels.get(name), name, query)) shown.add(name);
+                total.setText((query.isEmpty() ? "На устройстве · " : "Найдено · ") + shown.size());
+                adapter.notifyDataSetChanged();
+                results.setSelection(0);
+            }
+        });
+        LinearLayout actions = row(content);
+        equal(button(actions, "Отмена", dialog::dismiss));
+        gap(actions, 12);
+        Button save = button(actions, "Сохранить", () -> {
+            packages = draft;
+            prefs.edit().putStringSet("packages", new HashSet<>(packages)).apply();
+            refreshApps();
+            dialog.dismiss();
+        });
+        equal(save);
+        style(save, bg, accent, accent, 10);
+        dialog.setContentView(root);
+        dialog.show();
     }
 
     private ServerScan currentScan(){
