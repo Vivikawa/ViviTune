@@ -9,6 +9,25 @@ import (
 	"testing"
 )
 
+func TestStableAndroidRelease(t *testing.T) {
+	var list []release
+	const raw = `[{"tag_name":"android-v0.5.0-preview"},{"tag_name":"android-v0.4.2","prerelease":true},
+    {"tag_name":"android-v0.4.1","assets":[
+    {"name":"ViviTune-Android-0.4.1-arm64.apk","size":3,"digest":"sha256:%x"}]}]`
+	if err := json.Unmarshal([]byte(fmt.Sprintf(raw, sha256.Sum256([]byte("apk")))), &list); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := latest(list[2:], "0.4.1-preview"); err != nil || next.version != "0.4.1" {
+		t.Fatal("preview to stable", next, err)
+	}
+	if next, err := latest(list, "0.4.0"); err != nil || next.version != "0.4.1" {
+		t.Fatal("stable to stable", next, err)
+	}
+	if next, err := latest(list, "0.4.1"); err != nil || next.version != "" {
+		t.Fatal("preview offered to stable", next, err)
+	}
+}
+
 func TestAndroidRelease(t *testing.T) {
 	var list []release
 	const raw = `[{"tag_name":"v9.0.0"},{"tag_name":"android-v1.2.0-preview","draft":true},

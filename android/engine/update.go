@@ -30,9 +30,9 @@ var github = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Req
 }}
 
 type release struct {
-	Tag    string `json:"tag_name"`
-	Draft  bool
-	Assets []struct {
+	Tag               string `json:"tag_name"`
+	Draft, Prerelease bool
+	Assets            []struct {
 		Name, Digest string
 		Size         int64
 	}
@@ -47,8 +47,12 @@ func (a apk) name() string { return "ViviTune-Android-" + a.version + "-arm64.ap
 
 func latest(releases []release, current string) (apk, error) {
 	var best apk
+	preview := strings.HasSuffix(current, "-preview")
 	for _, r := range releases {
 		v, ok := strings.CutPrefix(r.Tag, "android-v")
+		if !preview && (r.Prerelease || strings.HasSuffix(v, "-preview")) {
+			continue
+		}
 		if !ok || r.Draft || !androidVersion.MatchString(v) || !semver.IsValid("v"+v) ||
 			semver.Compare("v"+v, "v"+current) <= 0 || semver.Compare("v"+v, "v"+best.version) <= 0 {
 			continue
@@ -94,7 +98,7 @@ func lookup(current string) (apk, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	// Android previews share a repository with stable Windows releases.
+	// Android and Windows releases share a repository.
 	for page := 1; page <= 10; page++ {
 		resp, err := githubGet(ctx, fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repo, page))
 		if err != nil {

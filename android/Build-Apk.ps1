@@ -1,4 +1,4 @@
-# Windows, PowerShell 7, JDK 21 and Android SDK 35. Signs a local preview APK.
+# Windows, PowerShell 7, JDK 21 and Android SDK 35. Reuse the output directory to keep the signing key.
 param(
     [Parameter(Mandatory)][string]$Aar,
     [Parameter(Mandatory)][string]$OutputDir,
@@ -44,7 +44,8 @@ try {
     if (!(Test-Path $key)) {
         keytool -genkeypair -keystore $key -storetype PKCS12 -storepass android -keypass android -alias preview -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=ViviTune Local Preview'
     }
-    $apk = Join-Path $OutputDir 'ViviTune-Android-arm64-preview.apk'
+    $version = ([xml](Get-Content -Raw "$PSScriptRoot/AndroidManifest.xml")).manifest.versionName
+    $apk = Join-Path $OutputDir "ViviTune-Android-$version-arm64.apk"
     & "$bt/apksigner.bat" sign --ks $key --ks-pass pass:android --out $apk aligned.apk
     & "$bt/apksigner.bat" verify --verbose $apk
     Get-FileHash $apk
