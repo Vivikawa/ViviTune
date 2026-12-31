@@ -42,7 +42,7 @@ ViviTune запускает [sing-box](https://github.com/SagerNet/sing-box) в 
 
 ## Установка
 
-1. Скачайте `ViviTune-2.10.1-win-x64.zip` со страницы [Releases](../../releases/latest).
+1. Скачайте `ViviTune-2.10.2-win-x64.zip` со страницы [Releases](../../releases/latest).
 2. Распакуйте в отдельную папку, куда есть права на запись (например, `C:\Tools\ViviTune`, но не `Program Files`): настройки хранятся в `settings.json` рядом с программой.
 3. `sing-box.exe` должен лежать рядом с `ViviTune.exe`.
 4. Запустите `ViviTune.exe` и подтвердите запрос прав администратора.
@@ -211,6 +211,12 @@ uci commit podkop
 2. Тесты: `dotnet run --project src/ViviTune.Tests`.
 3. Сборка: `dotnet publish src/ViviTune -c Release -o artifacts/publish`. Получится один `ViviTune.exe`, рядом с ним `sing-box.exe` и файлы лицензий.
 
+### Обновление движка для Windows и Android
+
+В PowerShell 7.4+ запустите `./tools/Update-Engine.ps1`. Нужны Git for Windows, авторизованный GitHub CLI, JDK 21, Android SDK с NDK 28.2.13676358 и ветка `codex/android-preview` в `artifacts/android-preview` (создать один раз командой `git worktree add artifacts/android-preview codex/android-preview`). Путь к SDK берётся из `ANDROID_HOME` или `artifacts/android-spike/sdk`, его можно указать через `-Sdk`.
+
+Скрипт сверяет последний стабильный тег Podkop Engine ветки 1.14 с его `versions.env`, обновляет исходники обеих сборок, запускает тесты Windows и Go и собирает `sing-box.exe` и `libbox.aar`. Сборка приложений, подпись и публикация выполняются отдельно.
+
 ## Благодарности
 
 Спасибо [@hostabel](https://github.com/hostabel) за тестирование режима VLESS: благодаря ему нашлись проблемы с IPv6 и загрузкой списков, исправленные в 2.2.1.
@@ -219,6 +225,6 @@ uci commit podkop
 
 ViviTune распространяется под [GNU GPL v3](LICENSE).
 
-В релиз входит `sing-box.exe` из podkop-engine: это форк sing-box 1.14.11 от команды podkop-net (GPL-3.0-or-later, Copyright © 2022 nekohasekai и авторы форка), собранный скриптом `tools/build-sing-box.sh` без изменений. Его исходный код: https://github.com/Vivikawa/sing-box/tree/e3b4eb31bf4ec8dc91419bdad5f55b5b4d9c92c5 (зеркало podkop-net/sing-box). ViviTune — отдельный проект, он не связан ни с sing-box, ни с Podkop и не одобрен их авторами.
+В релиз входит `sing-box.exe` из podkop-engine: это форк sing-box 1.14.12 от команды podkop-net (GPL-3.0-or-later, Copyright © 2022 nekohasekai и авторы форка), собранный скриптом `tools/build-sing-box.sh` без изменений. Его исходный код: https://github.com/Vivikawa/sing-box/tree/e01bbc4d12e0e84a89e486af01033bfa1334aa63 (зеркало podkop-net/sing-box). ViviTune — отдельный проект, он не связан ни с sing-box, ни с Podkop и не одобрен их авторами.
 
 Лицензии остальных компонентов (.NET, Avalonia, SkiaSharp, шрифт Inter и др.) перечислены в [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
