@@ -43,6 +43,7 @@ s.DetailText = ViewState.Detail(new TimeSpan(0, 42, 17), true, enabled, 0); // �
 s.WarningText = "Порт «Мимо Podkop» недоступен (таймаут подключения): программы из этого списка идут обычным путём.\n"
     + "UDP через этот прокси не работает: игры и голосовая связь могут не заработать.";
 Shot(NavPage.Home, "home-connected-warning.png");
+CompactShot(NavPage.Home, "home-compact-warning.png");
 s.WarningText = null;
 s.DetailText = ViewState.Detail(new TimeSpan(0, 3, 5), false, enabled, direct);
 s.WarningText = "UDP через этот прокси не работает: игры и голосовая связь могут не заработать.";
@@ -80,8 +81,9 @@ Shot(NavPage.Settings, "settings.png");
 var install = window.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(b => b.Name == "InstallUpdate");
 var status = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Single(t => t.Name == "UpdateStatus");
 install.IsVisible = true;
-status.Text = "Доступна версия 2.10.0.";
+status.Text = "Доступна версия 2.10.1.";
 Shot(NavPage.Settings, "settings-update.png");
+CompactShot(NavPage.Settings, "settings-compact-update.png");
 install.IsVisible = false;
 status.Text = "";
 // VLESS: главная при подключении, вкладка «Сайты», настройки
@@ -105,11 +107,23 @@ for (int i = 0; i < 60; i++) // демо-история скорости, как
     s.PushSpeed(new Speed(up, down, (long)up, (long)down));
 }
 Shot(NavPage.Home, "home-vless-connected.png");
+s.PushSpeed(new Speed(1023.9 * 1024, 115.8 * MiB, 125L << 30, 782L << 30));
+CompactShot(NavPage.Home, "home-compact-traffic.png");
 s.State = ConnState.Disconnected;
 s.DetailText = "";
 s.DirectTab = true;
 Shot(NavPage.Apps, "apps-sites.png");
 Shot(NavPage.Settings, "settings-vless.png");
+var linkBox = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "VlessBox");
+linkBox.SelectAll();
+if (linkBox.RevealPassword || linkBox.CanCopy || linkBox.Text != vlessLink)
+    throw new InvalidOperationException("Ссылка должна быть скрыта до раскрытия пользователем");
+linkBox.RevealPassword = true;
+if (!linkBox.CanCopy) throw new InvalidOperationException("Не удаётся скопировать раскрытую ссылку");
+linkBox.ClearSelection();
+window.ShowPage(NavPage.Home);
+window.ShowPage(NavPage.Settings);
+if (linkBox.RevealPassword) throw new InvalidOperationException("Ссылка осталась видимой при возврате в настройки");
 // Подписка: 5 серверов (один серый), пинги трёх цветов
 s.SetVless("https://sub.example.com/abc123");
 s.AutoServer = true;
@@ -127,6 +141,7 @@ s.SetSubInfo(new SubInfo("StressKVN", 2, 2_254_857_830, 10_737_418_240, new Date
 window.ShowPage(NavPage.Home); // страница настроек заполнит поле заново
 window.Height = 760;
 Shot(NavPage.Settings, "settings-subscription.png");
+CompactShot(NavPage.Settings, "settings-compact-subscription.png");
 window.Height = 600;
 // Окошко «Сервер не отвечает» / «Сервер переключён»
 var dt = ServerAlert.DownText("🇩🇪 Германия #2", "🇳🇱 Нидерланды", 48);
@@ -141,6 +156,14 @@ Shot(NavPage.Apps, "apps-empty.png");
 
 window.Close();
 return 0;
+
+void CompactShot(NavPage page, string file)
+{
+    var size = (window.Width, window.Height);
+    (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+    Shot(page, file);
+    (window.Width, window.Height) = size;
+}
 
 void Shot(NavPage page, string file)
 {

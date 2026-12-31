@@ -6,7 +6,7 @@
              x:DataType="ui:ViewState">
   <UserControl.Styles>
     <Style Selector="Border.card.off">
-      <Setter Property="Opacity" Value="0.55" />
+      <Setter Property="Opacity" Value="0.78" />
     </Style>
     <Style Selector="TextBlock.ping">
       <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
@@ -21,8 +21,8 @@
       <Setter Property="Foreground" Value="{StaticResource WarnBrush}" />
     </Style>
     <Style Selector="Border.srv.sel">
-      <Setter Property="Background" Value="#1a2a3e" />
-      <Setter Property="BorderBrush" Value="#5522d3ee" />
+      <Setter Property="Background" Value="#242428" />
+      <Setter Property="BorderBrush" Value="#8A70C7" />
     </Style>
     <Style Selector="Border.srv.off">
       <Setter Property="Opacity" Value="0.45" />
@@ -39,15 +39,15 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="24,18,24,16">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="26,20,26,18">
     <TextBlock Classes="title" Text="Настройки" />
-    <ScrollViewer Grid.Row="1" Margin="0,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
-      <StackPanel Width="460" Spacing="8" Margin="0,0,12,0">
+    <ScrollViewer Grid.Row="1" Margin="0,18,0,0" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="10" Margin="0,0,10,14">
         <TextBlock Text="Маршрутизация" FontWeight="SemiBold" />
         <Border Classes="card">
           <StackPanel Spacing="8">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="Весь трафик через прокси" VerticalAlignment="Center" />
+              <TextBlock Text="Весь трафик через прокси" FontWeight="Medium" VerticalAlignment="Center" />
               <ToggleButton Grid.Column="1" Theme="{StaticResource Switch}"
                             IsChecked="{Binding RouteAllTraffic, Mode=OneWay}" IsEnabled="{Binding SettingsEditable}"
                             Click="OnRouteAllTraffic" AutomationProperties.Name="Весь трафик через прокси" />
@@ -56,11 +56,11 @@
                        Text="Все приложения и DNS через выбранный SOCKS5 или VLESS. Списки приложений, сайтов и «Мимо Podkop» не ограничивают этот режим. Меняется после отключения." />
           </StackPanel>
         </Border>
-        <TextBlock Text="SOCKS5" FontWeight="SemiBold" />
+        <TextBlock Text="SOCKS5" FontWeight="SemiBold" Margin="0,8,0,0" />
         <!-- Блок неактивного режима бледнее, но поля остаются редактируемыми -->
         <Border Classes="card" Classes.off="{Binding IsVless}">
           <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,12,100,12,100" RowDefinitions="Auto,6,Auto">
+            <Grid ColumnDefinitions="*,12,120,12,120" RowDefinitions="Auto,6,Auto">
               <TextBlock Classes="muted" Text="IP-адрес роутера" />
               <TextBlock Grid.Column="2" Classes="muted" Text="Прокси" />
               <TextBlock Grid.Column="4" Classes="muted" Text="Мимо Podkop" />
@@ -82,7 +82,8 @@
           <StackPanel Spacing="6">
             <TextBlock Classes="muted" Text="Ссылка или подписка" />
             <Grid ColumnDefinitions="*,Auto">
-              <TextBox Name="VlessBox" PlaceholderText="vless://…, hysteria2://… или https://… (подписка)" IsEnabled="{Binding SettingsEditable}" />
+              <TextBox Name="VlessBox" PasswordChar="•" Classes="revealPasswordButton"
+                       PlaceholderText="vless://…, hysteria2://… или https://… (подписка)" IsEnabled="{Binding SettingsEditable}" />
               <Button Grid.Column="1" Classes="primary" Content="Получить серверы" Margin="8,0,0,0" Click="OnFetch"
                       IsVisible="{Binding IsSubscription}" IsEnabled="{Binding CanFetchNow}" />
             </Grid>
@@ -98,7 +99,7 @@
                               AutomationProperties.Name="Выбирать самый быстрый сервер" />
               </Grid>
               <Grid ColumnDefinitions="*,78,78,44">
-                <Button Content="Проверить пинг" Click="OnPing" IsEnabled="{Binding CanPing}" />
+                <Button Classes="secondary" Content="Проверить пинг" Click="OnPing" IsEnabled="{Binding CanPing}" />
                 <TextBlock Grid.Column="1" Text="TCP" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center"
                            ToolTip.Tip="Подключение к порту сервера. Для UDP не измеряется." />
                 <TextBlock Grid.Column="2" Text="HTTPS" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -162,14 +163,20 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
       <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-        <TextBlock Name="VersionText" Classes="muted" FontSize="11" />
+        <TextBlock Name="VersionText" Classes="muted" FontSize="11" TextWrapping="Wrap" />
         <TextBlock Name="UpdateStatus" FontSize="12" TextWrapping="Wrap" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <Button Name="CheckUpdate" Content="Проверить обновления" />
-        <Button Name="InstallUpdate" IsVisible="False" Content="Обновить и перезапустить" />
+        <Button Name="CheckUpdate" Classes="secondary" ToolTip.Tip="Проверить обновления" AutomationProperties.Name="Проверить обновления">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Path Width="16" Height="16" Stroke="{StaticResource TextBrush}" StrokeThickness="1.5" StrokeLineCap="Round"
+                  Data="M14 6A6.2 6.2 0 0 0 2.4 5 M14 2V6H10 M2 10A6.2 6.2 0 0 0 13.6 11 M2 14V10H6" />
+            <TextBlock Text="Проверить обновления" IsVisible="{Binding !#InstallUpdate.IsVisible}" />
+          </StackPanel>
+        </Button>
+        <Button Name="InstallUpdate" Classes="primary" IsVisible="False" Content="Обновить и перезапустить" />
       </StackPanel>
     </Grid>
   </Grid>

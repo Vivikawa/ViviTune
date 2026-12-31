@@ -5,7 +5,7 @@
   <Application.Styles>
     <FluentTheme>
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Dark" Accent="#22d3ee" RegionColor="#0e1120" ErrorText="#f87171" />
+        <ColorPaletteResources x:Key="Dark" Accent="#B49AFF" RegionColor="#0D0D0F" ErrorText="#FC929B" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://ViviTune/Ui/Theme.axaml" />

@@ -4,37 +4,28 @@
              x:Class="ViviTune.Ui.HomePage"
              x:DataType="ui:ViewState">
   <UserControl.Resources>
-    <LinearGradientBrush x:Key="RingGradient" StartPoint="0%,0%" EndPoint="100%,100%">
-      <GradientStop Offset="0" Color="#22d3ee" />
-      <GradientStop Offset="1" Color="#8b5cf6" />
-    </LinearGradientBrush>
-
-    <!-- Круглая кнопка: кольцо, круг со значком питания.
-         Отключено — серое кольцо; .busy — по кольцу бежит дуга, кнопка неактивна; .connected — кольцо-градиент со свечением. -->
     <ControlTheme x:Key="PowerButton" TargetType="Button">
-      <Setter Property="Width" Value="142" />
-      <Setter Property="Height" Value="142" />
-      <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+      <Setter Property="Width" Value="178" />
+      <Setter Property="Height" Value="178" />
+      <Setter Property="Foreground" Value="{StaticResource Accent1Brush}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="ClipToBounds" Value="False" />
       <Setter Property="Template">
         <ControlTemplate>
           <Panel>
-            <Ellipse Name="Ring" Stroke="#2a2f4d" StrokeThickness="3" />
-            <Arc Name="Spinner" IsVisible="False" Stroke="{StaticResource RingGradient}" StrokeThickness="3"
+            <Ellipse Stroke="#37373C" StrokeThickness="5" StrokeDashArray="0.35,1.46" />
+            <Ellipse Name="Ring" Margin="13" Stroke="{StaticResource LineBrush}" StrokeThickness="2" />
+            <Arc Name="Indicator" Margin="13" Stroke="{StaticResource Accent1Brush}" StrokeThickness="2.5"
+                 StrokeLineCap="Round" StartAngle="-138" SweepAngle="96" />
+            <Arc Name="Spinner" Margin="13" IsVisible="False" Stroke="{StaticResource Accent1Brush}" StrokeThickness="3"
                  StrokeLineCap="Round" StartAngle="-90" SweepAngle="110" RenderTransformOrigin="50%,50%">
               <Arc.RenderTransform>
                 <RotateTransform />
               </Arc.RenderTransform>
             </Arc>
-            <Border Name="Face" Width="130" Height="130" CornerRadius="65">
-              <Border.Background>
-                <RadialGradientBrush Center="50%,40%" GradientOrigin="50%,40%" RadiusX="78%" RadiusY="78%">
-                  <GradientStop Offset="0" Color="#1e2340" />
-                  <GradientStop Offset="1" Color="#11142a" />
-                </RadialGradientBrush>
-              </Border.Background>
-              <Viewbox Width="44" Height="44">
+            <Border Name="Face" Width="134" Height="134" CornerRadius="67" Background="{StaticResource CardBrush}"
+                    BorderThickness="1" BorderBrush="{StaticResource LineBrush}">
+              <Viewbox Width="50" Height="50">
                 <Path Width="24" Height="24" Data="M12,3 L12,12 M6.86,6.87 A8,8 0 1 0 17.14,6.87"
                       Stroke="{TemplateBinding Foreground}" StrokeThickness="2.2" StrokeLineCap="Round" />
               </Viewbox>
@@ -48,14 +39,17 @@
       <Style Selector="^:disabled">
         <Setter Property="Cursor" Value="Arrow" />
       </Style>
-      <Style Selector="^.connected">
-        <Setter Property="Foreground" Value="{StaticResource Accent1Brush}" />
+      <Style Selector="^:pointerover /template/ Border#Face">
+        <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Face">
+        <Setter Property="Opacity" Value="0.72" />
       </Style>
       <Style Selector="^.connected /template/ Ellipse#Ring">
-        <Setter Property="Stroke" Value="{StaticResource RingGradient}" />
+        <Setter Property="Stroke" Value="{StaticResource Accent2Brush}" />
       </Style>
-      <Style Selector="^.connected /template/ Border#Face">
-        <Setter Property="BoxShadow" Value="0 0 38 0 #5922d3ee" />
+      <Style Selector="^.connected /template/ Arc#Indicator, ^.busy /template/ Arc#Indicator">
+        <Setter Property="IsVisible" Value="False" />
       </Style>
       <Style Selector="^.busy /template/ Arc#Spinner">
         <Setter Property="IsVisible" Value="True" />
@@ -74,64 +68,71 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <Style Selector="TextBlock.ok">
-      <Setter Property="Foreground" Value="{StaticResource OkBrush}" />
-    </Style>
     <Style Selector="TextBlock.speed">
-      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontSize" Value="25" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="0,4,0,0" />
+      <Setter Property="Margin" Value="0,6,0,0" />
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="24,18,24,24">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="26,20,26,24">
     <Grid ColumnDefinitions="*,Auto">
       <TextBlock Classes="title" Text="Главная" VerticalAlignment="Center" />
-      <Border Grid.Column="1" Background="{StaticResource CardBrush}" CornerRadius="20" Padding="12,5">
-        <TextBlock Classes="muted" Text="{Binding ProxyLabel}" />
-      </Border>
-    </Grid>
-
-    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-      <!-- Режим: вид вкладок «Приложений»; менять можно только пока отключено -->
-      <Border Background="{StaticResource CardBrush}" CornerRadius="9" Padding="3" HorizontalAlignment="Center"
-              Margin="0,0,0,18" IsEnabled="{Binding SettingsEditable}">
+      <Border Grid.Column="1" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}"
+              BorderThickness="1" CornerRadius="10" Padding="3" IsEnabled="{Binding SettingsEditable}">
         <StackPanel Orientation="Horizontal" Spacing="3">
           <Button Classes="tab" Classes.on="{Binding !IsVless}" Content="SOCKS5" Click="OnSocksMode" />
           <Button Classes="tab" Classes.on="{Binding IsVless}" Content="VLESS" Click="OnVlessMode" />
         </StackPanel>
       </Border>
-      <Button Name="Power" Theme="{StaticResource PowerButton}" HorizontalAlignment="Center"
-              IsEnabled="{Binding !IsBusy}" Classes.busy="{Binding IsBusy}" Classes.connected="{Binding IsConnected}"
-              AutomationProperties.Name="Подключение" />
-      <TextBlock Text="{Binding StatusText}" Classes.ok="{Binding IsConnected}" HorizontalAlignment="Center"
-                 FontSize="16" FontWeight="SemiBold" Margin="0,18,0,0" />
-      <!-- место под строки ниже держится, чтобы кнопка не прыгала при их появлении -->
-      <StackPanel Width="540" MinHeight="64" Spacing="6" Margin="0,4,0,0">
-        <TextBlock Classes="muted" FontSize="13" HorizontalAlignment="Center" Text="{Binding DetailText}"
-                   IsVisible="{Binding DetailText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock Classes="error" TextAlignment="Center" Text="{Binding ErrorText}"
-                   IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock Classes="warning" TextAlignment="Center" Text="{Binding WarningText}"
-                   IsVisible="{Binding WarningText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      </StackPanel>
-    </StackPanel>
+    </Grid>
 
-    <Grid Grid.Row="2" ColumnDefinitions="*,12,*">
-      <Border Classes="card">
+    <Grid Grid.Row="1" RowDefinitions="*,Auto" Margin="0,12" VerticalAlignment="Center">
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Button Name="Power" Theme="{StaticResource PowerButton}"
+                IsEnabled="{Binding !IsBusy}" Classes.busy="{Binding IsBusy}" Classes.connected="{Binding IsConnected}"
+                AutomationProperties.Name="Подключение" />
+      </Viewbox>
+      <StackPanel Grid.Row="1" Spacing="6" Margin="0,12,0,0">
+        <TextBlock Text="{Binding StatusText}" HorizontalAlignment="Center" FontSize="24" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding ProxyLabel}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
+                   ToolTip.Tip="{Binding ProxyLabel}" Foreground="{StaticResource MutedBrush}" FontSize="14" />
+        <ScrollViewer MinHeight="24" MaxHeight="110">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding DetailText}"
+                       IsVisible="{Binding DetailText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Classes="error" TextAlignment="Center" Text="{Binding ErrorText}"
+                       IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Classes="warning" TextAlignment="Center" Text="{Binding WarningText}"
+                       IsVisible="{Binding WarningText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </ScrollViewer>
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,16,*">
+      <Border Grid.Column="0" Classes="card">
         <StackPanel>
           <TextBlock Classes="muted" Text="{Binding UpLabel}" />
-          <TextBlock Classes="speed" Foreground="{StaticResource Accent2Brush}" Text="{Binding UpText}" />
-          <TextBlock Classes="muted" FontSize="12" Text="{Binding UpTotalText}" />
-          <ui:Sparkline Height="44" Margin="0,10,0,0" Stroke="{StaticResource Accent2Brush}" Values="{Binding UpHistory}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+              <TextBlock Classes="speed" Text="{Binding UpText}" />
+            </Viewbox>
+            <TextBlock Grid.Column="1" Margin="10,0,0,3" VerticalAlignment="Bottom" Classes="muted" Text="{Binding UpTotalText}" />
+          </Grid>
+          <ui:Sparkline Height="48" Margin="0,12,0,0" Stroke="{StaticResource Accent1Brush}" Values="{Binding UpHistory}" />
         </StackPanel>
       </Border>
       <Border Grid.Column="2" Classes="card">
         <StackPanel>
           <TextBlock Classes="muted" Text="{Binding DownLabel}" />
-          <TextBlock Classes="speed" Foreground="{StaticResource Accent1Brush}" Text="{Binding DownText}" />
-          <TextBlock Classes="muted" FontSize="12" Text="{Binding DownTotalText}" />
-          <ui:Sparkline Height="44" Margin="0,10,0,0" Stroke="{StaticResource Accent1Brush}" Values="{Binding DownHistory}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+              <TextBlock Classes="speed" Text="{Binding DownText}" />
+            </Viewbox>
+            <TextBlock Grid.Column="1" Margin="10,0,0,3" VerticalAlignment="Bottom" Classes="muted" Text="{Binding DownTotalText}" />
+          </Grid>
+          <ui:Sparkline Height="48" Margin="0,12,0,0" Stroke="{StaticResource Accent2Brush}" Values="{Binding DownHistory}" />
         </StackPanel>
       </Border>
     </Grid>

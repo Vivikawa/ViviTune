@@ -31,13 +31,14 @@
   <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="1" Padding="12,12,12,10">
     <StackPanel Spacing="6">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <Ellipse Width="18" Height="18" Fill="{StaticResource AccentGradient}" VerticalAlignment="Center" />
+        <PathIcon Width="18" Height="16" Foreground="{StaticResource Accent1Brush}" VerticalAlignment="Center"
+                  Data="M1 3H6 Q7.5 3 8.3 4.6 L11.2 10.4 L8 16.9 Z M23 3H18 Q16.5 3 15.7 4.6 L8.6 18.6 Q9.2 21 11.6 21 H14 Z" />
         <TextBlock Name="TitleText" Grid.Column="1" Margin="8,0" FontWeight="SemiBold" VerticalAlignment="Center" />
         <Button Name="CloseButton" Grid.Column="2" Content="✕" />
       </Grid>
-      <TextBlock Name="BodyText" Margin="26,0,0,4" TextWrapping="Wrap" Foreground="#c9cde6" LineHeight="17" />
+      <TextBlock Name="BodyText" Margin="26,0,0,4" TextWrapping="Wrap" Foreground="#D1D1D7" LineHeight="17" />
       <WrapPanel Name="Buttons" ItemSpacing="6" LineSpacing="6" Margin="26,0,0,0">
-        <Button Name="BestButton" Classes="alert" Background="{StaticResource AccentGradient}" Foreground="#0b0d1a" FontWeight="SemiBold" />
+        <Button Name="BestButton" Classes="alert" Background="{StaticResource Accent1Brush}" Foreground="#121214" FontWeight="SemiBold" />
         <Button Name="AllButton" Classes="alert" Background="{StaticResource LineBrush}" Foreground="{StaticResource TextBrush}" Content="Все серверы" />
       </WrapPanel>
     </StackPanel>

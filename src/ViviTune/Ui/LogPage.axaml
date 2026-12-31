@@ -4,24 +4,24 @@
              xmlns:sys="using:System"
              x:Class="ViviTune.Ui.LogPage"
              x:DataType="ui:ViewState">
-  <Grid RowDefinitions="Auto,*" Margin="24,18,24,24">
+  <Grid RowDefinitions="Auto,*" Margin="26,20,26,24">
     <Grid ColumnDefinitions="*,Auto">
-      <TextBlock Classes="title" Text="Лог" />
-      <Button Grid.Column="1" Classes="flat" Content="Копировать" Click="OnCopy" IsEnabled="{Binding !!LogLines.Count}" />
+      <TextBlock Classes="title" Text="Журнал" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="secondary" Content="Копировать" Click="OnCopy" IsEnabled="{Binding !!LogLines.Count}" />
     </Grid>
-    <Border Grid.Row="1" Classes="card" Margin="0,14,0,0" Padding="0">
+    <Border Grid.Row="1" Classes="card" Margin="0,18,0,0" Padding="0">
       <Panel>
         <ScrollViewer Name="Scroll" Padding="16,12" HorizontalScrollBarVisibility="Disabled">
           <ItemsControl ItemsSource="{Binding LogLines}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="sys:String">
                 <SelectableTextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                     LineHeight="18" TextWrapping="Wrap" Foreground="#c5c9e4" />
+                                     LineHeight="21" TextWrapping="Wrap" Foreground="#D1D1D7" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <TextBlock Classes="muted" Text="Пока пусто" Margin="16,12" IsVisible="{Binding !LogLines.Count}" />
+        <TextBlock Classes="muted" Text="В журнале пока нет записей" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding !LogLines.Count}" />
       </Panel>
     </Border>
   </Grid>

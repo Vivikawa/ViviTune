@@ -46,11 +46,11 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="Button.pick:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#1d2240" />
+      <Setter Property="Background" Value="#28282D" />
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     </Style>
     <Style Selector="Button.pick:pressed /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#252a4d" />
+      <Setter Property="Background" Value="#34343A" />
       <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
     </Style>
     <!-- Список, уже входящий в Russia inside: бледнее -->
@@ -66,20 +66,23 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,*" Margin="24,18,24,16">
-    <StackPanel Spacing="10">
+  <Grid RowDefinitions="Auto,*" Margin="26,20,26,20">
+    <StackPanel Spacing="18">
       <TextBlock Classes="title" Text="Приложения" />
-      <!-- Сегмент из двух вкладок (вариант B макета) -->
-      <Border Background="{StaticResource CardBrush}" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
-        <StackPanel Orientation="Horizontal" Spacing="3">
-          <Button Classes="tab" Classes.on="{Binding !DirectTab}" Content="{Binding ProxyTabText}" Click="OnProxyTab" />
-          <Button Classes="tab" Classes.warn="{Binding !IsVless}" Classes.on="{Binding DirectTab}" Content="{Binding DirectTabText}" Click="OnDirectTab" />
-        </StackPanel>
-      </Border>
+      <Grid ColumnDefinitions="*,Auto">
+        <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="1" CornerRadius="10" Padding="3" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Button Classes="tab" Classes.on="{Binding !DirectTab}" Content="{Binding ProxyTabText}" Click="OnProxyTab" />
+            <Button Classes="tab" Classes.warn="{Binding !IsVless}" Classes.on="{Binding DirectTab}" Content="{Binding DirectTabText}" Click="OnDirectTab" />
+          </StackPanel>
+        </Border>
+        <Button Grid.Column="1" Name="AddButton" Classes="primary" Content="＋ Добавить" IsVisible="{Binding !SitesTab}" />
+      </Grid>
     </StackPanel>
 
     <ScrollViewer Name="ListArea" Grid.Row="1" Margin="0,14,0,0">
-      <StackPanel Spacing="8">
+      <StackPanel Spacing="8" Margin="0,0,10,0">
         <!-- VLESS, вкладка «Сайты»: списки ITDog вместо программ -->
         <StackPanel Spacing="8" IsVisible="{Binding SitesTab}">
           <TextBlock Classes="muted" FontSize="13" TextWrapping="Wrap"
@@ -133,7 +136,7 @@
                         <Border Classes="card" Padding="12,9" Classes.covered="{Binding Covered}">
                           <Grid ColumnDefinitions="*,Auto">
                             <StackPanel VerticalAlignment="Center">
-                              <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                               <TextBlock Classes="muted" FontSize="11" Margin="0,1,0,0" Text="{Binding Note}"
                                          TextTrimming="CharacterEllipsis" />
                             </StackPanel>
@@ -171,13 +174,13 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="ui:AppRow">
-              <Border Classes="card" Padding="12,10" ToolTip.Tip="{Binding Path}">
+              <Border Classes="card" Padding="16,13" ToolTip.Tip="{Binding Path}">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                  <ContentControl Width="30" Height="30" FontSize="14" VerticalAlignment="Center"
+                  <ContentControl Width="34" Height="34" FontSize="14" VerticalAlignment="Center"
                                   Content="{Binding}" ContentTemplate="{StaticResource Badge}" />
                   <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Classes="muted" FontSize="11" Margin="0,1,0,0" Text="{Binding FileName}"
+                    <TextBlock Classes="muted" FontSize="12" Margin="0,3,0,0" Text="{Binding FileName}"
                                TextTrimming="CharacterEllipsis" />
                   </StackPanel>
                   <!-- OneWay: Enabled меняет только App (по RequestSetAppEnabled) -->
@@ -191,8 +194,6 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button Name="AddButton" Classes="primary" Content="＋ Добавить" HorizontalAlignment="Left" Margin="0,2,0,0"
-                IsVisible="{Binding !SitesTab}" />
       </StackPanel>
     </ScrollViewer>
 
@@ -200,15 +201,15 @@
          В слое окна (ShouldUseOverlayLayer): так её видят и снимки Shots. -->
     <Popup Name="AddPopup" Grid.Row="1" Placement="AnchorAndGravity" PlacementAnchor="TopRight" PlacementGravity="BottomLeft"
            IsLightDismissEnabled="True" ShouldUseOverlayLayer="True">
-      <Border Width="300" Background="#121629" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+      <Border Width="300" Background="#202023" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
               CornerRadius="12" Padding="10" BoxShadow="0 12 40 0 #80000000">
         <Border.Resources>
           <!-- Поле поиска — цвета карточки, как в макете -->
-          <SolidColorBrush x:Key="TextControlBackground" Color="#171b2e" />
-          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#171b2e" />
-          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#171b2e" />
-          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#171b2e" />
-          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#252a44" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#171719" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#171719" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#171719" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#171719" />
+          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#303034" />
         </Border.Resources>
         <StackPanel>
           <TextBox Name="SearchBox" PlaceholderText="Поиск…" FontSize="13" CornerRadius="8">

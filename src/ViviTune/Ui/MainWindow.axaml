@@ -10,23 +10,52 @@
         Background="{StaticResource BgBrush}"
         Foreground="{StaticResource TextBrush}"
         FontFamily="fonts:Inter#Inter">
-  <Grid ColumnDefinitions="54,*">
-    <Border Background="{StaticResource MenuBrush}">
-      <StackPanel Spacing="8" Margin="0,14" HorizontalAlignment="Center">
-        <RadioButton Name="NavHome" Theme="{StaticResource NavItem}" GroupName="nav" IsChecked="True" ToolTip.Tip="Главная">
-          <PathIcon Width="20" Height="20" Data="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z" />
+  <Grid ColumnDefinitions="174,*">
+    <Border Background="{StaticResource MenuBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*,Auto" Margin="12,0">
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="9,24,0,32">
+          <Viewbox Width="26" Height="26">
+            <Canvas Width="24" Height="24">
+              <Path Fill="#B79AFF" Data="M1 3H6 Q7.5 3 8.3 4.6 L11.2 10.4 L8 16.9 Z" />
+              <Path Fill="#9464FF" Data="M20.5 8H13.95 L8.6 18.6 Q9.2 21 11.6 21 H14 Z" />
+              <Path Fill="#51D9CF" Data="M23 3H18 Q16.5 3 15.7 4.6 L14.5 7H21 Z" />
+            </Canvas>
+          </Viewbox>
+          <TextBlock Text="ViviTune" FontSize="20" FontWeight="Bold" LetterSpacing="-0.6" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Grid.Row="1" Spacing="5">
+        <RadioButton Name="NavHome" Theme="{StaticResource NavItem}" GroupName="nav" IsChecked="True" AutomationProperties.Name="Главная">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Path Width="20" Height="20" Stroke="{Binding #NavHome.Foreground}" StrokeThickness="1.55"
+                  StrokeLineCap="Round" Data="M2 8 L10 1.8 L18 8 V16 Q18 18 16 18 H12.5 V11 H7.5 V18 H4 Q2 18 2 16 Z" />
+            <TextBlock Text="Главная" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+          </StackPanel>
         </RadioButton>
-        <RadioButton Name="NavApps" Theme="{StaticResource NavItem}" GroupName="nav" ToolTip.Tip="Приложения">
-          <PathIcon Width="18" Height="18" Data="M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z" />
+        <RadioButton Name="NavApps" Theme="{StaticResource NavItem}" GroupName="nav" AutomationProperties.Name="Приложения">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Path Width="20" Height="20" Stroke="{Binding #NavApps.Foreground}" StrokeThickness="1.55"
+                  StrokeLineCap="Round" Data="M2 2H8V8H2Z M12 2H18V8H12Z M2 12H8V18H2Z M12 12H18V18H12Z" />
+            <TextBlock Text="Приложения" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+          </StackPanel>
         </RadioButton>
-        <RadioButton Name="NavLog" Theme="{StaticResource NavItem}" GroupName="nav" ToolTip.Tip="Лог">
-          <PathIcon Width="18" Height="18" Data="M3 5h18v2.5H3z M3 10.75h18v2.5H3z M3 16.5h12v2.5H3z" />
+        <RadioButton Name="NavLog" Theme="{StaticResource NavItem}" GroupName="nav" AutomationProperties.Name="Журнал">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Path Width="20" Height="20" Stroke="{Binding #NavLog.Foreground}" StrokeThickness="1.55"
+                  StrokeLineCap="Round" Data="M2 4H18 M2 10H18 M2 16H13" />
+            <TextBlock Text="Журнал" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+          </StackPanel>
         </RadioButton>
-        <RadioButton Name="NavSettings" Theme="{StaticResource NavItem}" GroupName="nav" ToolTip.Tip="Настройки">
-          <PathIcon Width="20" Height="20"
-                    Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
-        </RadioButton>
-      </StackPanel>
+        </StackPanel>
+        <Border Grid.Row="2" Padding="0,12,0,16" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+          <RadioButton Name="NavSettings" Theme="{StaticResource NavItem}" GroupName="nav" AutomationProperties.Name="Настройки">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Path Width="20" Height="20" Stroke="{Binding #NavSettings.Foreground}" StrokeThickness="1.55"
+                    StrokeLineCap="Round" Data="M2 5H6 M11 5H18 M2 15H10 M15 15H18 M11 5A2.5 2.5 0 1 1 6 5A2.5 2.5 0 1 1 11 5Z M15 15A2.5 2.5 0 1 1 10 15A2.5 2.5 0 1 1 15 15Z" />
+              <TextBlock Text="Настройки" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+        </Border>
+      </Grid>
     </Border>
     <DockPanel Grid.Column="1">
       <TextBlock DockPanel.Dock="Top" Margin="24,8,24,0" Classes="error" TextWrapping="Wrap"

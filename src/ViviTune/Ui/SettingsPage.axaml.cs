@@ -32,6 +32,7 @@ namespace ViviTune.Ui
         void Fill()
         {
             if (DataContext is not ViewState s) return;
+            VlessBox.RevealPassword = false;
             // TextChanged от этого заполнения придёт с теми же значениями: RequestSetProxy и RequestSetVless его пропустят
             VlessBox.Text = s.VlessLink;
             IpBox.Text = s.Ip;
